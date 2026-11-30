@@ -1,0 +1,569 @@
+/**
+ * TAG TERRENO · Servidor de intercambio (Google Apps Script) — proyecto GAS_TAG_Terreno
+ *
+ * App móvil por módulos. Módulo 1: Seguimiento de TAG (levantamientos de «Seguimiento Infraestructura»).
+ * Intermediario entre la app (GitHub Pages) y Plan Infra; NO es una segunda base de Plan Infra:
+ *  - Los TAG abiertos y las listas de opciones los PUBLICA Plan Infra (acción publicarTags).
+ *  - Guarda lo que llega desde terreno (fotos, cambio a «En Proceso», cierres y TAG nuevos) hasta que
+ *    Plan Infra lo aplica y confirma. Las fotos quedan en una carpeta de Drive del dueño del script.
+ *  - Nunca toca SharePoint: Plan Infra lo lleva a su bandeja y de ahí al Excel de envío, como siempre.
+ *
+ * Mismo mecanismo que Control Suministros y Materiales SAP (otra hoja, otra clave, otro proyecto).
+ * Puesta en marcha (una vez): ejecutar configurar() y luego generarClavePlanInfra() (copiar el valor a
+ * TAG_GAS_CLAVE del .env de Plan Infra). Usuarios: hoja «Usuarios» + propiedad de script
+ * CODIGO_INICIAL_<usuario> (la escribe el supervisor). En el primer ingreso cada uno define su código personal.
+ */
+
+const ARCHIVO = 'GAS_TAG_Terreno';
+const CARPETA_FOTOS = 'TAG_TERRENO_FOTOS';
+const H = { USU: 'Usuarios', TAGS: 'Tags', LIS: 'Listas', MOV: 'Movimientos', FOT: 'Fotos', SYNC: 'Sincronizacion',
+  ERR: 'Errores', AUD: 'Auditoria' };
+const ENC_USU = ['Usuario', 'Nombre', 'Rol', 'Activo', 'Módulos'];
+// Campos de un TAG (mismo nombre que en la bandeja de levantamientos de Plan Infra)
+const CAMPOS_TAG = ['id', 'sp_id', 'tag', 'actividad', 'observacion', 'planta', 'zona', 'ubicacion', 'sub_ubicacion',
+  'criticidad', 'clase', 'clase_m', 'status_sp', 'levantamiento', 'responsable', 'ot_sap', 'colaborador', 'ot'];
+const ENC_TAGS = ['ID Plan Infra', 'ID SharePoint', 'Tag', 'Actividad', 'Observación', 'Planta', 'Zona', 'Ubicación',
+  'Sub ubicación', 'Criticidad', 'Clase', 'Clase M', 'Status', 'Levantamiento', 'Responsable', 'OT SAP', 'Colaborador', 'OT Plan Infra'];
+const ENC_MOV = ['ID origen', 'Recepción', 'Recibido (servidor)', 'Fecha teléfono', 'Usuario', 'Nombre', 'Tipo',
+  'ID Plan Infra', 'Tag', 'Actividad', 'Datos', 'Fotos', 'Estado', 'Mensaje Plan Infra', 'Aplicado en', 'Actualizado', 'Dispositivo'];
+const ENC_FOT = ['ID foto', 'ID origen', 'Tag', 'Momento', 'Archivo Drive', 'Nombre', 'Bytes', 'Subida', 'Usuario', 'Miniatura'];
+const M = {}; ENC_MOV.forEach(function (n, i) { M[n] = i; });   // índice (0-based) por encabezado
+const TIPOS = ['foto', 'estado', 'cierre', 'nuevo'];
+const ESTADOS = { PEND: 'pendiente_aplicar', APL: 'aplicado', REC: 'rechazado' };
+const MOMENTOS = ['antes', 'despues', 'otro'];
+const LISTAS = ['planta', 'zona', 'criticidad', 'clase', 'clase_m', 'colaborador', 'ubicacion'];
+const SESION_SEG = 21600;            // 6 h, se renueva con cada uso
+const MAX_FALLOS = 8, VENTANA_FALLOS = 900, MIN_CODIGO = 6;
+const MAX_FOTO_B64 = 4 * 1024 * 1024, MAX_MINI = 45000, MAX_FOTOS_MOV = 8;
+const RE_ORIGEN = /^[A-Za-z0-9-]{16,64}$/;
+const RE_TAG = /^\d{9}$/;
+const FMT = 'dd-MM-yyyy HH:mm:ss';
+
+// ───────────────────────── Puesta en marcha ─────────────────────────
+
+function configurar() {
+  const props = PropertiesService.getScriptProperties();
+  let ss = null;
+  const id = props.getProperty('SHEET_ID');
+  if (id) { try { ss = SpreadsheetApp.openById(id); } catch (e) { ss = null; } }
+  if (!ss) { ss = SpreadsheetApp.create(ARCHIVO); props.setProperty('SHEET_ID', ss.getId()); }
+  const inicial = ss.getSheets()[0];
+  const usu = asegurar_(ss, H.USU, ENC_USU);
+  if (usu.getLastRow() === 1) usu.appendRow(['supervisor', 'Supervisor', 'supervisor', 'SI', 'tag']);
+  asegurar_(ss, H.TAGS, ENC_TAGS).getRange('A:C').setNumberFormat('@');
+  asegurar_(ss, H.LIS, ['Lista', 'Valor']).getRange('A:B').setNumberFormat('@');
+  const mov = asegurar_(ss, H.MOV, ENC_MOV);
+  mov.getRange('A:B').setNumberFormat('@'); mov.getRange('I:I').setNumberFormat('@');
+  asegurar_(ss, H.FOT, ENC_FOT).getRange('A:C').setNumberFormat('@');
+  asegurar_(ss, H.SYNC, ['Fecha', 'Acción', 'Detalle']);
+  asegurar_(ss, H.ERR, ['Fecha', 'Origen', 'Código', 'Mensaje', 'Detalle']);
+  asegurar_(ss, H.AUD, ['Fecha', 'Usuario', 'Acción', 'Detalle']);
+  if (Object.values(H).indexOf(inicial.getName()) === -1 && ss.getSheets().length > 1) ss.deleteSheet(inicial);
+  let carpeta = null;
+  const cid = props.getProperty('FOLDER_ID');
+  if (cid) { try { carpeta = DriveApp.getFolderById(cid); } catch (e) { carpeta = null; } }
+  if (!carpeta) { carpeta = DriveApp.createFolder(CARPETA_FOTOS); props.setProperty('FOLDER_ID', carpeta.getId()); }
+  props.setProperty('HOJA_URL', ss.getUrl());
+  Logger.log('Hoja lista: ' + ss.getUrl());
+  Logger.log('Carpeta de fotos: ' + carpeta.getUrl());
+  Logger.log('Siguiente: generarClavePlanInfra() y CODIGO_INICIAL_<usuario> en Propiedades de script.');
+}
+
+/** Genera (o rota) la clave compartida con Plan Infra DENTRO de Google. Copiar el valor del registro de
+ *  ejecución a TAG_GAS_CLAVE del .env de Plan Infra. */
+function generarClavePlanInfra() {
+  const c = Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '').slice(0, 16);
+  PropertiesService.getScriptProperties().setProperty('PLANINFRA_CLAVE', c);
+  Logger.log('TAG_GAS_CLAVE=' + c);
+}
+
+function asegurar_(ss, nombre, enc) {
+  let sh = ss.getSheetByName(nombre);
+  if (!sh) sh = ss.insertSheet(nombre);
+  if (sh.getLastRow() === 0) {
+    sh.getRange(1, 1, 1, enc.length).setValues([enc]).setFontWeight('bold').setBackground('#0B2545').setFontColor('#FFFFFF');
+    sh.setFrozenRows(1);
+  }
+  return sh;
+}
+
+// ───────────────────────── Entrada HTTP ─────────────────────────
+
+function doGet(e) {
+  const api = e && e.parameter && e.parameter.api;
+  if (api === 'estado') return json_({ ok: true, servicio: 'TAG TERRENO', hora: ahora_(), publicado: prop_('PUBLICADO') || '' });
+  return json_({ ok: false, error: 'Usa la aplicación móvil.' });
+}
+
+function doPost(e) {
+  let p;
+  try { p = JSON.parse((e && e.postData && e.postData.contents) || ''); }
+  catch (x) { return json_({ ok: false, error: 'Solicitud inválida.', codigo: 'VALIDACION' }); }
+  try {
+    return json_(despachar_(p || {}));
+  } catch (x) {
+    if (x && x.codigo) return json_({ ok: false, error: x.message, codigo: x.codigo });
+    console.error(x);
+    registrarError_('servidor', 'SERVIDOR', String(x && x.message || x), String(p && p.accion || ''));
+    return json_({ ok: false, error: 'Error interno del servidor.', codigo: 'SERVIDOR' });
+  }
+}
+
+function despachar_(p) {
+  switch (p.accion) {
+    case 'login': return login_(p);
+    // Plan Infra (clave propia)
+    case 'publicarTags': return publicarTags_(p);
+    case 'pendientes': return pendientes_(p);
+    case 'descargarFoto': validarClavePlanInfra_(p.clave); return { ok: true, foto: fotoCompleta_(p.foto_id) };
+    case 'confirmar': return confirmar_(p);
+  }
+  const s = sesion_(p.token);
+  if (s.cambiar && p.accion !== 'definirCodigo' && p.accion !== 'salir') throw falla_('Primero define tu código personal.', 'CAMBIAR_CODIGO');
+  switch (p.accion) {
+    case 'definirCodigo': return definirCodigo_(s, p);
+    case 'cambiarCodigo': return cambiarCodigo_(s, p);
+    case 'catalogo': return { ok: true, catalogo: catalogo_(s) };
+    case 'subirFoto': return subirFoto_(s, p);
+    case 'registrar': return registrar_(s, p);
+    case 'fotosTag': return { ok: true, fotos: fotosTag_(p.tag) };
+    case 'verFoto': return { ok: true, foto: fotoCompleta_(p.foto_id) };
+    case 'historial': return historial_(s);
+    case 'salir':
+      CacheService.getScriptCache().remove('s_' + p.token);
+      return { ok: true };
+  }
+  throw falla_('Acción desconocida.');
+}
+
+// ───────────────────────── Usuarios y sesiones ─────────────────────────
+
+function usuarios_() {
+  const v = hoja_(H.USU).getDataRange().getValues();
+  const m = {};
+  for (let i = 1; i < v.length; i++) {
+    const u = String(v[i][0]).trim().toLowerCase();
+    if (!u) continue;
+    m[u] = { usuario: u, nombre: String(v[i][1]).trim() || u,
+      rol: String(v[i][2]).trim().toLowerCase() === 'supervisor' ? 'supervisor' : 'tecnico',
+      activo: String(v[i][3]).trim().toUpperCase() === 'SI',
+      modulos: (String(v[i][4] || 'tag').toLowerCase().match(/[a-z_]+/g) || ['tag']) };
+  }
+  return m;
+}
+
+function login_(p) {
+  const u = String(p.usuario || '').trim().toLowerCase();
+  const codigo = String(p.codigo || '');
+  const cache = CacheService.getScriptCache();
+  const claveFallos = 'f_' + u;
+  const fallos = Number(cache.get(claveFallos) || 0);
+  if (fallos >= MAX_FALLOS) throw falla_('Demasiados intentos fallidos. Espera 15 minutos.', 'BLOQUEO');
+  const usr = usuarios_()[u];
+  const props = PropertiesService.getScriptProperties();
+  let ok = false, cambiar = false;
+  if (usr && usr.activo && codigo) {
+    const guardado = props.getProperty('HASH_' + u);
+    const inicial = props.getProperty('CODIGO_INICIAL_' + u);
+    if (inicial) {                     // código inicial nuevo del supervisor: obliga a definir uno personal
+      ok = codigo === inicial; cambiar = ok;
+    }
+    if (!ok && guardado) {
+      const partes = guardado.split(':');
+      ok = hash_(codigo, partes[0]) === partes[1];
+      cambiar = false;
+    }
+  }
+  if (!ok) {
+    cache.put(claveFallos, String(fallos + 1), VENTANA_FALLOS);
+    auditar_(u || '?', 'Ingreso rechazado', '');
+    throw falla_('Usuario o código incorrecto.', 'CREDENCIALES');
+  }
+  cache.remove(claveFallos);
+  const token = Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '');
+  const s = { u: u, nombre: usr.nombre, rol: usr.rol, cambiar: cambiar, disp: texto_(p.dispositivo, 40) };
+  cache.put('s_' + token, JSON.stringify(s), SESION_SEG);
+  auditar_(u, cambiar ? 'Ingreso con código inicial' : 'Inicio de sesión', 'Dispositivo ' + s.disp);
+  return { ok: true, token: token, usuario: u, nombre: usr.nombre, rol: usr.rol, modulos: usr.modulos, cambiar: cambiar };
+}
+
+function sesion_(token) {
+  if (!token || !/^[a-f0-9]{64}$/.test(String(token))) throw falla_('Sesión no válida. Ingresa de nuevo.', 'SESION');
+  const cache = CacheService.getScriptCache();
+  const v = cache.get('s_' + token);
+  if (!v) throw falla_('Tu sesión venció. Ingresa de nuevo.', 'SESION');
+  const s = JSON.parse(v);
+  const usr = usuarios_()[s.u];
+  if (!usr || !usr.activo) { cache.remove('s_' + token); throw falla_('Usuario desactivado.', 'SESION'); }
+  s.nombre = usr.nombre; s.rol = usr.rol; s.modulos = usr.modulos; s.token = token;
+  cache.put('s_' + token, JSON.stringify({ u: s.u, nombre: s.nombre, rol: s.rol, cambiar: s.cambiar, disp: s.disp }), SESION_SEG);
+  return s;
+}
+
+function hash_(codigo, sal) {
+  let d = sal + '|' + codigo, b = null;
+  for (let i = 0; i < 300; i++) {
+    b = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, d, Utilities.Charset.UTF_8);
+    d = Utilities.base64Encode(b) + sal;
+  }
+  return Utilities.base64Encode(b);
+}
+
+function guardarHash_(u, codigo) {
+  const sal = Utilities.getUuid().replace(/-/g, '');
+  PropertiesService.getScriptProperties().setProperty('HASH_' + u, sal + ':' + hash_(codigo, sal));
+}
+
+function validarCodigoNuevo_(c) {
+  c = String(c || '');
+  if (c.length < MIN_CODIGO || c.length > 64) throw falla_('El código debe tener entre ' + MIN_CODIGO + ' y 64 caracteres.');
+}
+
+function definirCodigo_(s, p) {
+  if (!s.cambiar) throw falla_('Tu código ya está definido. Usa «Cambiar código».');
+  const props = PropertiesService.getScriptProperties();
+  validarCodigoNuevo_(p.nuevo);
+  if (String(p.nuevo) === props.getProperty('CODIGO_INICIAL_' + s.u)) throw falla_('Elige un código distinto del inicial.');
+  guardarHash_(s.u, String(p.nuevo));
+  props.deleteProperty('CODIGO_INICIAL_' + s.u);
+  s.cambiar = false;
+  CacheService.getScriptCache().put('s_' + s.token, JSON.stringify({ u: s.u, nombre: s.nombre, rol: s.rol, cambiar: false, disp: s.disp }), SESION_SEG);
+  auditar_(s.u, 'Código personal definido', '');
+  return { ok: true };
+}
+
+function cambiarCodigo_(s, p) {
+  const guardado = PropertiesService.getScriptProperties().getProperty('HASH_' + s.u);
+  if (!guardado) throw falla_('No hay código registrado.');
+  const partes = guardado.split(':');
+  if (hash_(String(p.actual || ''), partes[0]) !== partes[1]) throw falla_('El código actual no es correcto.');
+  validarCodigoNuevo_(p.nuevo);
+  guardarHash_(s.u, String(p.nuevo));
+  auditar_(s.u, 'Cambio de código', '');
+  return { ok: true };
+}
+
+// ───────────────────────── TAG publicados por Plan Infra ─────────────────────────
+
+function validarClavePlanInfra_(recibida) {
+  const clave = prop_('PLANINFRA_CLAVE');
+  const cache = CacheService.getScriptCache();
+  const fallos = Number(cache.get('f_planinfra') || 0);
+  if (fallos >= MAX_FALLOS) throw falla_('Demasiados intentos fallidos. Espera 15 minutos.', 'BLOQUEO');
+  if (!clave || clave.length < 24 || String(recibida || '') !== clave) {
+    cache.put('f_planinfra', String(fallos + 1), VENTANA_FALLOS);
+    throw falla_('Clave de Plan Infra inválida.', 'CREDENCIALES');
+  }
+}
+
+function publicarTags_(p) {
+  validarClavePlanInfra_(p.clave);
+  if (!Array.isArray(p.tags) || typeof p.listas !== 'object' || !p.listas) throw falla_('Datos incompletos.');
+  const filas = p.tags.map(function (t) {
+    return CAMPOS_TAG.map(function (k) {
+      if (k === 'id' || k === 'sp_id' || k === 'ot') return t[k] ? String(Number(t[k])) : '';
+      return txt_(texto_(t[k], k === 'observacion' ? 600 : 255));
+    });
+  });
+  const lis = [];
+  LISTAS.forEach(function (k) { (p.listas[k] || []).forEach(function (v) { const x = texto_(v, 120); if (x) lis.push([k, txt_(x)]); }); });
+  (p.tags_usados || []).forEach(function (v) { const x = String(v || '').trim(); if (RE_TAG.test(x)) lis.push(['tag_usado', x]); });
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(30000)) throw falla_('Servidor ocupado. Reintenta.', 'OCUPADO');
+  try {
+    reemplazar_(hoja_(H.TAGS), ENC_TAGS.length, filas);
+    reemplazar_(hoja_(H.LIS), 2, lis);
+    PropertiesService.getScriptProperties().setProperty('PUBLICADO', texto_(p.publicado, 25));
+    SpreadsheetApp.flush();
+  } finally { lock.releaseLock(); }
+  CacheService.getScriptCache().remove("catalogo");
+  hoja_(H.SYNC).appendRow([new Date(), 'publicarTags', filas.length + ' TAG · ' + lis.length + ' opciones · ' + texto_(p.publicado, 25)]);
+  return { ok: true, tags: filas.length };
+}
+
+function reemplazar_(sh, ancho, filas) {
+  if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, Math.max(ancho, sh.getLastColumn())).clearContent();
+  if (filas.length) sh.getRange(2, 1, filas.length, ancho).setValues(filas);
+}
+
+function tagsPublicados_() {
+  const v = hoja_(H.TAGS).getDataRange().getValues();
+  const out = [];
+  for (let i = 1; i < v.length; i++) {
+    if (!v[i][2] && !v[i][0]) continue;
+    const t = {};
+    CAMPOS_TAG.forEach(function (k, j) { t[k] = k === 'id' || k === 'sp_id' || k === 'ot' ? (Number(v[i][j]) || null) : String(v[i][j] == null ? '' : v[i][j]); });
+    if (t.levantamiento && v[i][13] instanceof Date) t.levantamiento = Utilities.formatDate(v[i][13], Session.getScriptTimeZone(), 'yyyy-MM-dd');
+    out.push(t);
+  }
+  return out;
+}
+
+function listas_() {
+  const v = hoja_(H.LIS).getDataRange().getValues();
+  const out = { usados: [] };
+  LISTAS.forEach(function (k) { out[k] = []; });
+  for (let i = 1; i < v.length; i++) {
+    const k = String(v[i][0]), x = String(v[i][1]);
+    if (k === 'tag_usado') out.usados.push(x);
+    else if (out[k] && out[k].indexOf(x) === -1) out[k].push(x);
+  }
+  return out;
+}
+
+/** Lo que la app necesita para trabajar (también sin señal): TAG abiertos + movimientos aún no aplicados. */
+function catalogo_(s) {
+  const tags = tagsPublicados_();
+  const lis = listas_();
+  const mov = hoja_(H.MOV).getDataRange().getValues();
+  const pend = {}, nuevos = [];
+  for (let i = 1; i < mov.length; i++) {
+    const f = mov[i];
+    if (String(f[M['Estado']]) !== ESTADOS.PEND) continue;
+    const tag = String(f[M['Tag']]);
+    if (RE_TAG.test(tag)) lis.usados.push(tag);
+    const tipo = String(f[M['Tipo']]);
+    if (tipo === 'nuevo') { nuevos.push(movimiento_(f)); continue; }
+    if (tipo === 'cierre' || tipo === 'estado') pend[tag] = { tipo: tipo, nombre: String(f[M['Nombre']]), fecha: legible_(f[M['Recibido (servidor)']]) };
+  }
+  const fotos = conteoFotos_();
+  tags.forEach(function (t) { t.fotos = fotos[t.tag] || 0; if (pend[t.tag]) t.movil = pend[t.tag]; });
+  return { publicado: prop_('PUBLICADO') || '', tags: tags, listas: lis, nuevos: nuevos,
+    hoja: s.rol === 'supervisor' ? (prop_('HOJA_URL') || '') : '', usuario: s.u, nombre: s.nombre, rol: s.rol };
+}
+
+function conteoFotos_() {
+  const v = hoja_(H.FOT).getRange('C:C').getValues();
+  const m = {};
+  for (let i = 1; i < v.length; i++) { const t = String(v[i][0]); if (t) m[t] = (m[t] || 0) + 1; }
+  return m;
+}
+
+// ───────────────────────── Fotos ─────────────────────────
+
+function subirFoto_(s, p) {
+  const id = String(p.foto_id || ''), origen = String(p.origen_id || '');
+  if (!RE_ORIGEN.test(id) || !RE_ORIGEN.test(origen)) throw falla_('Identificador de la foto inválido.');
+  const momento = MOMENTOS.indexOf(p.momento) !== -1 ? p.momento : 'otro';
+  const datos = String(p.datos || ''), mini = String(p.mini || '');
+  if (!datos || datos.length > MAX_FOTO_B64) throw falla_('La foto es demasiado grande (máx. 3 MB).');
+  if (!/^data:image\/jpeg;base64,[A-Za-z0-9+\/=]+$/.test(mini) || mini.length > MAX_MINI) throw falla_('Miniatura inválida.');
+  if (!/^[A-Za-z0-9+\/=]+$/.test(datos)) throw falla_('Formato de foto inválido.');
+  const tag = String(p.tag || '').trim();
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(20000)) throw falla_('Servidor ocupado. Se reintentará.', 'OCUPADO');
+  try {
+    const sh = hoja_(H.FOT);
+    const enc = sh.getRange('A:A').createTextFinder(id).matchEntireCell(true).findNext();
+    if (enc) return { ok: true, duplicado: true, foto_id: id };
+    const bytes = Utilities.base64Decode(datos);
+    const nombre = (RE_TAG.test(tag) ? tag : 'NUEVO') + '_' + Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyyMMdd_HHmmss') +
+      '_[' + (momento === 'antes' ? 'Antes' : momento === 'despues' ? 'Despues' : 'Otro') + ']_' + id.slice(0, 8) + '.jpg';
+    const archivo = DriveApp.getFolderById(prop_('FOLDER_ID')).createFile(Utilities.newBlob(bytes, 'image/jpeg', nombre));
+    sh.appendRow([id, origen, RE_TAG.test(tag) ? tag : '', momento, archivo.getId(), nombre, bytes.length, new Date(), s.u, mini]);
+    SpreadsheetApp.flush();
+    return { ok: true, duplicado: false, foto_id: id };
+  } finally { lock.releaseLock(); }
+}
+
+function filaFoto_(id) {
+  const sh = hoja_(H.FOT);
+  const enc = sh.getRange('A:A').createTextFinder(String(id || '')).matchEntireCell(true).findNext();
+  if (!enc || !RE_ORIGEN.test(String(id))) return null;
+  return { fila: enc.getRow(), v: sh.getRange(enc.getRow(), 1, 1, ENC_FOT.length).getValues()[0] };
+}
+
+function fotosTag_(tag) {
+  tag = String(tag || '');
+  if (!RE_TAG.test(tag)) throw falla_('TAG inválido.');
+  const v = hoja_(H.FOT).getDataRange().getValues();
+  const out = [];
+  for (let i = v.length - 1; i >= 1 && out.length < 30; i--) {
+    if (String(v[i][2]) !== tag) continue;
+    out.push({ foto_id: String(v[i][0]), momento: String(v[i][3]), subida: legible_(v[i][7]), usuario: String(v[i][8]), mini: String(v[i][9]) });
+  }
+  return out;
+}
+
+function fotoCompleta_(id) {
+  const f = filaFoto_(id);
+  if (!f) throw falla_('La foto no existe.');
+  const blob = DriveApp.getFileById(String(f.v[4])).getBlob();
+  return { foto_id: String(f.v[0]), nombre: String(f.v[5]), momento: String(f.v[3]), tag: String(f.v[2]),
+    datos: Utilities.base64Encode(blob.getBytes()) };
+}
+
+// ───────────────────────── Movimientos desde terreno ─────────────────────────
+
+function registrar_(s, p) {
+  const r = p.movimiento || {};
+  const origen = String(r.origen_id || '');
+  if (!RE_ORIGEN.test(origen)) throw falla_('Identificador del registro inválido.');
+  const tipo = String(r.tipo || '');
+  if (TIPOS.indexOf(tipo) === -1) throw falla_('Tipo de registro desconocido.');
+  const fotos = (Array.isArray(r.fotos) ? r.fotos : []).map(String);
+  if (fotos.length > MAX_FOTOS_MOV) throw falla_('Máximo ' + MAX_FOTOS_MOV + ' fotos por registro.');
+  fotos.forEach(function (id) { if (!filaFoto_(id)) throw falla_('Falta subir una foto. Se reintentará.', 'FOTO_PENDIENTE'); });
+  const d = r.datos || {};
+  let tag = String(r.tag || '').trim(), datos = {}, idPI = Number(r.id) || '', actividad = '';
+  const fechaTel = fechaIso_(r.creado) || new Date();
+
+  if (tipo !== 'nuevo') {
+    const t = tagsPublicados_().filter(function (x) { return x.tag === tag && (!idPI || x.id === idPI); })[0];
+    if (!t) throw falla_('El TAG ' + tag + ' ya no está abierto en Plan Infra. Actualiza los datos.');
+    idPI = t.id; actividad = t.actividad;
+  }
+  if (tipo === 'foto') {
+    if (!fotos.length) throw falla_('Agrega al menos una foto.');
+    datos = { momento: MOMENTOS.indexOf(d.momento) !== -1 ? d.momento : 'antes' };
+  } else if (tipo === 'estado') {
+    if (d.status !== 'En Proceso') throw falla_('Estado no permitido.');
+    datos = { status: 'En Proceso', comentario: texto_(d.comentario, 300) };
+  } else if (tipo === 'cierre') {
+    if (!fotos.length) throw falla_('El cierre requiere al menos una foto del trabajo terminado.');
+    const comentario = texto_(d.comentario, 600);
+    if (!comentario) throw falla_('Escribe el comentario de cierre.');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(d.fecha || ''))) throw falla_('Fecha de cierre inválida.');
+    datos = { fecha: String(d.fecha), comentario: comentario, colaborador: texto_(d.colaborador, 20),
+      ot_sap: String(d.ot_sap || '').replace(/\D/g, '').slice(0, 12) };
+  } else {    // nuevo
+    const lev = /^\d{4}-\d{2}-\d{2}$/.test(String(d.levantamiento || '')) ? String(d.levantamiento) : Utilities.formatDate(fechaTel, Session.getScriptTimeZone(), 'yyyy-MM-dd');
+    datos = { levantamiento: lev };
+    ['actividad', 'observacion', 'planta', 'zona', 'ubicacion', 'sub_ubicacion', 'criticidad', 'clase', 'clase_m', 'colaborador']
+      .forEach(function (k) { datos[k] = texto_(d[k], k === 'observacion' ? 255 : 120); });
+    if (!datos.actividad) throw falla_('La actividad es obligatoria.');
+    if (!datos.planta || !datos.zona || !datos.criticidad) throw falla_('Completa planta, zona y criticidad.');
+    actividad = datos.actividad;
+  }
+
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(20000)) throw falla_('Servidor ocupado. Se reintentará.', 'OCUPADO');
+  try {
+    const sh = hoja_(H.MOV);
+    const enc = sh.getRange('A:A').createTextFinder(origen).matchEntireCell(true).findNext();
+    if (enc) {
+      const f = sh.getRange(enc.getRow(), 1, 1, ENC_MOV.length).getValues()[0];
+      return { ok: true, duplicado: true, origen_id: origen, recepcion: String(f[M['Recepción']]), tag: String(f[M['Tag']]), recibido: legible_(f[M['Recibido (servidor)']]) };
+    }
+    if (tipo === 'nuevo') tag = tagLibre_(datos.levantamiento, tag);
+    const props = PropertiesService.getScriptProperties();
+    const anio = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy');
+    const n = Number(props.getProperty('REC_' + anio) || 0) + 1;
+    props.setProperty('REC_' + anio, String(n));
+    const recepcion = 'TT-' + anio + '-' + ('000000' + n).slice(-6);
+    const ahora = new Date();
+    sh.appendRow([origen, recepcion, ahora, fechaTel, s.u, txt_(s.nombre), tipo, idPI, tag, txt_(actividad),
+      txt_(JSON.stringify(datos)), fotos.join(','), ESTADOS.PEND, '', '', ahora, txt_(texto_(r.dispositivo || s.disp, 40))]);
+    if (fotos.length) {             // las fotos quedan asociadas al TAG (en un nuevo, al número asignado)
+      const fs = hoja_(H.FOT);
+      fotos.forEach(function (id) { const f = filaFoto_(id); if (f) fs.getRange(f.fila, 3).setValue(tag); });
+    }
+    SpreadsheetApp.flush();
+    auditar_(s.u, 'Registro ' + tipo, recepcion + ' · TAG ' + tag);
+    return { ok: true, duplicado: false, origen_id: origen, recepcion: recepcion, tag: tag, recibido: fmt_(ahora) };
+  } finally { lock.releaseLock(); }
+}
+
+/** Número de TAG para un levantamiento nuevo: MMDDA + correlativo desde 9999 hacia abajo, saltando los usados
+ *  (lista de Plan Infra + TAG ya asignados aquí). Respeta el propuesto por el teléfono si sigue libre. */
+function tagLibre_(levIso, propuesto) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(levIso);
+  const prefijo = m[2] + m[3] + m[1].slice(-1);
+  const usados = {};
+  listas_().usados.forEach(function (t) { usados[t] = true; });
+  tagsPublicados_().forEach(function (t) { usados[t.tag] = true; });
+  hoja_(H.MOV).getRange('I:I').getValues().forEach(function (x) { usados[String(x[0])] = true; });
+  if (RE_TAG.test(propuesto) && propuesto.indexOf(prefijo) === 0 && !usados[propuesto]) return propuesto;
+  for (let c = 9999; c >= 1; c--) {
+    const t = prefijo + ('0000' + c).slice(-4);
+    if (!usados[t]) return t;
+  }
+  throw falla_('No quedan correlativos libres para ese día.');
+}
+
+function movimiento_(f) {
+  let datos = {};
+  try { datos = JSON.parse(String(f[M['Datos']] || '{}')); } catch (e) { datos = {}; }
+  return { origen_id: String(f[M['ID origen']]), recepcion: String(f[M['Recepción']]), recibido: legible_(f[M['Recibido (servidor)']]),
+    recibido_iso: iso_(f[M['Recibido (servidor)']]), creado: iso_(f[M['Fecha teléfono']]), usuario: String(f[M['Usuario']]),
+    nombre: String(f[M['Nombre']]), tipo: String(f[M['Tipo']]), id: Number(f[M['ID Plan Infra']]) || null,
+    tag: String(f[M['Tag']]), actividad: String(f[M['Actividad']]), datos: datos,
+    fotos: String(f[M['Fotos']] || '').split(',').filter(String), estado: String(f[M['Estado']]),
+    mensaje: String(f[M['Mensaje Plan Infra']]), aplicado: legible_(f[M['Aplicado en']]), dispositivo: String(f[M['Dispositivo']]) };
+}
+
+function historial_(s) {
+  const v = hoja_(H.MOV).getDataRange().getValues();
+  const out = [];
+  for (let i = v.length - 1; i >= 1 && out.length < 100; i--) {
+    if (String(v[i][M['Usuario']]) === s.u) out.push(movimiento_(v[i]));
+  }
+  return { ok: true, movimientos: out };
+}
+
+// ───────────────────────── Plan Infra: pendientes y confirmación ─────────────────────────
+
+function pendientes_(p) {
+  validarClavePlanInfra_(p.clave);
+  const max = Math.min(Math.max(Number(p.max) || 100, 1), 300);
+  const v = hoja_(H.MOV).getDataRange().getValues();
+  const out = [];
+  for (let i = 1; i < v.length && out.length < max; i++) {
+    if (String(v[i][M['Estado']]) === ESTADOS.PEND) out.push(movimiento_(v[i]));
+  }
+  return { ok: true, movimientos: out };
+}
+
+function confirmar_(p) {
+  validarClavePlanInfra_(p.clave);
+  const res = Array.isArray(p.resultados) ? p.resultados : [];
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(20000)) throw falla_('Servidor ocupado. Reintenta.', 'OCUPADO');
+  let n = 0;
+  try {
+    const sh = hoja_(H.MOV);
+    const ids = sh.getRange(1, 1, sh.getLastRow(), 1).getValues().map(function (x) { return String(x[0]); });
+    const ahora = new Date();
+    res.forEach(function (r) {
+      const estado = [ESTADOS.APL, ESTADOS.REC].indexOf(r.estado) !== -1 ? r.estado : null;
+      const i = ids.indexOf(String(r.origen_id || ''));
+      if (!estado || i < 1) return;
+      const fila = sh.getRange(i + 1, 1, 1, ENC_MOV.length).getValues()[0];
+      if (fila[M['Estado']] === ESTADOS.APL) return;            // uno aplicado no retrocede
+      fila[M['Estado']] = estado;
+      fila[M['Mensaje Plan Infra']] = txt_(texto_(r.mensaje || '', 300));
+      if (estado === ESTADOS.APL) fila[M['Aplicado en']] = ahora;
+      fila[M['Actualizado']] = ahora;
+      sh.getRange(i + 1, 1, 1, ENC_MOV.length).setValues([fila]);
+      n++;
+    });
+    SpreadsheetApp.flush();
+  } finally { lock.releaseLock(); }
+  hoja_(H.SYNC).appendRow([new Date(), 'confirmar', n + ' de ' + res.length + ' actualizados']);
+  return { ok: true, actualizados: n };
+}
+
+// ───────────────────────── Utilidades ─────────────────────────
+
+function auditar_(u, accion, detalle) { hoja_(H.AUD).appendRow([new Date(), txt_(u), accion, txt_(detalle || '')]); }
+function registrarError_(origen, codigo, msg, detalle) { try { hoja_(H.ERR).appendRow([new Date(), origen, codigo, txt_(msg), txt_(detalle)]); } catch (e) { console.error(e); } }
+function txt_(v) { v = String(v == null ? '' : v); return /^[=+\-@]/.test(v) ? "'" + v : v; }   // evita fórmulas
+function texto_(v, max) { return String(v == null ? '' : v).replace(/[\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max); }
+function prop_(k) { return PropertiesService.getScriptProperties().getProperty(k); }
+function hoja_(nombre) {
+  const id = prop_('SHEET_ID');
+  if (!id) throw falla_('Servidor sin configurar: ejecuta configurar().', 'SERVIDOR');
+  const sh = SpreadsheetApp.openById(id).getSheetByName(nombre);
+  if (!sh) throw falla_('Falta la hoja ' + nombre + ': ejecuta configurar().', 'SERVIDOR');
+  return sh;
+}
+function fechaIso_(v) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?/.exec(String(v || ''));
+  return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5]), Number(m[6] || 0)) : null;
+}
+function iso_(d) { return d instanceof Date ? Utilities.formatDate(d, Session.getScriptTimeZone(), "yyyy-MM-dd'T'HH:mm:ss") : ''; }
+function legible_(v) { return v instanceof Date ? fmt_(v) : String(v || ''); }
+function fmt_(d) { return Utilities.formatDate(d, Session.getScriptTimeZone(), FMT); }
+function ahora_() { return fmt_(new Date()); }
+function falla_(msg, codigo) { const e = new Error(msg); e.codigo = codigo || 'VALIDACION'; return e; }
+function json_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }

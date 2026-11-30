@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>TAG Terreno – Plan Infra</title>
+  <meta name="theme-color" content="#0B2545">
+  <meta name="robots" content="noindex">
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icons/icon-192.png" type="image/png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="TAG Terreno">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="barra">
+    <div class="logo" aria-hidden="true">TG</div>
+    <div class="marca"><b>TAG TERRENO</b><span>PLAN INFRA · SEGUIMIENTO</span></div>
+    <span id="conexion" class="conexion">EN LÍNEA</span>
+  </header>
+  <button id="sync" class="sync oculto" type="button"></button>
+
+  <main>
+    <!-- Ingreso -->
+    <section id="v-login" class="vista" hidden>
+      <form id="f-login" class="tarjeta" autocomplete="off" novalidate>
+        <h1>Ingreso</h1>
+        <p class="nota">Usa tu <b>usuario</b> y tu <b>código</b>. La primera vez, el código inicial que te entregó el supervisor.</p>
+        <div class="campo">
+          <label for="l-usuario">Usuario</label>
+          <input id="l-usuario" type="text" maxlength="40" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="username" required>
+        </div>
+        <div class="campo">
+          <label for="l-codigo">Código</label>
+          <input id="l-codigo" type="password" maxlength="64" autocomplete="current-password" required>
+        </div>
+        <button class="boton" type="submit">INGRESAR</button>
+        <div id="l-estado" class="estado"></div>
+      </form>
+    </section>
+
+    <!-- Definir código personal (primer ingreso) -->
+    <section id="v-definir" class="vista" hidden>
+      <form id="f-definir" class="tarjeta" autocomplete="off" novalidate>
+        <h1>Define tu código personal</h1>
+        <p class="nota">Ingresaste con el código inicial. Elige ahora tu código personal (mínimo 6 caracteres). No lo compartas.</p>
+        <div class="campo"><label for="d-nuevo">Código nuevo</label><input id="d-nuevo" type="password" minlength="6" maxlength="64" autocomplete="new-password" required></div>
+        <div class="campo"><label for="d-repetir">Repetir código</label><input id="d-repetir" type="password" minlength="6" maxlength="64" autocomplete="new-password" required></div>
+        <button class="boton" type="submit">GUARDAR CÓDIGO</button>
+        <div id="d-estado" class="estado"></div>
+      </form>
+    </section>
+
+    <!-- Inicio -->
+    <section id="v-inicio" class="vista" hidden>
+      <p class="saludo">Hola, <b id="i-nombre"></b> <span id="i-rol" class="chip"></span></p>
+      <div class="resumen">
+        <button type="button" class="r" data-filtro="Pendiente"><b id="i-n-pend">–</b><span>Pendientes</span></button>
+        <button type="button" data-filtro="En Proceso"><b id="i-n-proc">–</b><span>En proceso</span></button>
+        <button type="button" data-filtro="Programada"><b id="i-n-prog">–</b><span>Programadas</span></button>
+      </div>
+      <!-- Módulo 1: Seguimiento de TAG (los próximos módulos se agregan como otro bloque .menu) -->
+      <div class="menu" data-modulo="tag">
+        <button class="mbtn" data-ir="lista" type="button"><span class="ico">🏷</span>Ver TAG</button>
+        <button class="mbtn" data-ir="nuevo" type="button"><span class="ico">＋</span>Nuevo TAG</button>
+        <button class="mbtn sec" data-ir="historial" type="button"><span class="ico">✔</span>Mis registros</button>
+        <button class="mbtn sec" data-ir="pendientes" type="button"><span class="ico">⟳</span>Pendientes <b id="i-pend"></b></button>
+        <button class="mbtn sec" data-ir="cuenta" type="button"><span class="ico">⚿</span>Mi cuenta</button>
+        <button class="mbtn sec" id="b-actualizar" type="button"><span class="ico">↻</span>Actualizar datos</button>
+        <a id="i-hoja" class="mbtn sec oculto" target="_blank" rel="noopener"><span class="ico">▦</span>Abrir hoja de cálculo</a>
+      </div>
+      <p id="i-datos" class="nota" style="text-align:center;margin-top:6px"></p>
+      <button id="b-salir" class="boton secundario" type="button">Cerrar sesión</button>
+    </section>
+
+    <!-- Lista de TAG -->
+    <section id="v-lista" class="vista" hidden>
+      <button class="volver" data-ir="inicio" type="button">‹ Inicio</button>
+      <div class="buscar"><input id="t-q" type="search" placeholder="Buscar TAG, actividad, ubicación…" autocomplete="off"></div>
+      <div class="chips" id="t-chips">
+        <button type="button" class="ch on" data-st="Pendiente">Pendiente</button>
+        <button type="button" class="ch" data-st="En Proceso">En Proceso</button>
+        <button type="button" class="ch" data-st="Programada">Programada</button>
+        <button type="button" class="ch" data-st="">Todas</button>
+      </div>
+      <div class="fila2" style="margin-bottom:6px">
+        <select id="t-planta" aria-label="Planta"><option value="">Planta: Todas</option></select>
+        <select id="t-crit" aria-label="Criticidad"><option value="">Criticidad: Todas</option><option>Critica</option><option>Mayor</option><option>Menor</option></select>
+      </div>
+      <p id="t-total" class="total"></p>
+      <div id="t-lista"></div>
+      <button id="t-mas" class="boton secundario oculto" type="button">Ver más</button>
+    </section>
+
+    <!-- Detalle del TAG -->
+    <section id="v-detalle" class="vista" hidden>
+      <button class="volver" data-ir="lista" type="button">‹ Lista</button>
+      <div class="tarjeta">
+        <div class="caja tag" style="margin-bottom:10px"><span id="x-tag"></span><span id="x-crit" class="crit"></span></div>
+        <p id="x-act" class="titulo-tag"></p>
+        <div id="x-movil"></div>
+        <dl id="x-datos" class="datos"></dl>
+      </div>
+      <div class="tarjeta">
+        <h2>Fotos <span id="x-nfotos"></span></h2>
+        <div id="x-fotos" class="fotos"></div>
+        <div id="x-subir" class="oculto">
+          <div class="fotos" id="x-nuevas"></div>
+          <div class="campo"><label for="x-momento">Las fotos son del…</label>
+            <select id="x-momento"><option value="antes">Antes (estado actual)</option><option value="despues">Después (trabajo terminado)</option><option value="otro">Otro</option></select></div>
+          <div class="dos"><button type="button" class="boton secundario" id="x-cancelar" style="margin-top:0">Cancelar</button><button type="button" class="boton peq" id="x-enviar-fotos">SUBIR FOTOS</button></div>
+        </div>
+        <p id="x-fotos-nota" class="nota" style="margin:0">Toca una foto para verla grande.</p>
+        <div id="x-estado-fotos" class="estado"></div>
+      </div>
+      <div class="dos" id="x-acciones"><button class="boton peq azul" id="x-proceso" type="button">EN PROCESO</button><button class="boton peq" id="x-cerrar" type="button">CERRAR TAG</button></div>
+      <div id="x-estado" class="estado"></div>
+    </section>
+
+    <!-- Cerrar TAG -->
+    <section id="v-cerrar" class="vista" hidden>
+      <button class="volver" data-ir="detalle" type="button">‹ Volver al TAG</button>
+      <form id="f-cerrar" class="tarjeta" novalidate autocomplete="off">
+        <h1>Cerrar TAG</h1>
+        <div id="c-tag" class="caja" style="margin-bottom:12px;font-size:14px"></div>
+        <div class="campo"><label>Fotos del trabajo terminado <span class="req">*</span></label>
+          <div class="fotos" id="c-fotos"></div>
+          <span class="ayuda">Mínimo 1 foto. Se reducen antes de enviar.</span></div>
+        <div class="fila2">
+          <div class="campo"><label for="c-fecha">Fecha de cierre</label><input id="c-fecha" type="date" required></div>
+          <div class="campo"><label for="c-colab">Ejecutó</label><select id="c-colab"></select></div>
+        </div>
+        <div class="campo"><label for="c-coment">Comentario de cierre <span class="req">*</span></label><textarea id="c-coment" maxlength="600" required></textarea></div>
+        <div class="campo"><label for="c-ot">OT SAP (opcional)</label><input id="c-ot" inputmode="numeric" maxlength="12" placeholder="Ej. 40123456"></div>
+        <button class="boton" type="submit">ENVIAR CIERRE</button>
+        <div id="c-estado" class="estado"></div>
+      </form>
+    </section>
+
+    <!-- Nuevo TAG -->
+    <section id="v-nuevo" class="vista" hidden>
+      <button class="volver" data-ir="inicio" type="button">‹ Inicio</button>
+      <form id="f-nuevo" class="tarjeta" novalidate autocomplete="off">
+        <h1>Nuevo TAG</h1>
+        <div class="campo"><label>TAG</label><div class="caja tag"><span id="n-tag"></span><small>PROPUESTO</small></div>
+          <span class="ayuda">MMDDA + correlativo 9999↓ del día. El número definitivo lo confirma el servidor al recibirlo.</span></div>
+        <div class="campo"><label for="n-actividad">Actividad <span class="req">*</span></label><input id="n-actividad" maxlength="120" required></div>
+        <div class="fila2">
+          <div class="campo"><label for="n-planta">Planta <span class="req">*</span></label><select id="n-planta" required></select></div>
+          <div class="campo"><label for="n-zona">Zona <span class="req">*</span></label><select id="n-zona" required></select></div>
+        </div>
+        <div class="fila2">
+          <div class="campo"><label for="n-ubicacion">Ubicación</label><input id="n-ubicacion" list="n-ubicaciones" maxlength="120"><datalist id="n-ubicaciones"></datalist></div>
+          <div class="campo"><label for="n-sub">Sub ubicación</label><input id="n-sub" maxlength="120"></div>
+        </div>
+        <div class="fila2">
+          <div class="campo"><label for="n-crit">Criticidad <span class="req">*</span></label><select id="n-crit" required></select></div>
+          <div class="campo"><label for="n-clase">Clase</label><select id="n-clase"></select></div>
+        </div>
+        <div class="fila2">
+          <div class="campo"><label for="n-clasem">Clase M</label><select id="n-clasem"></select></div>
+          <div class="campo"><label for="n-colab">Colaborador</label><select id="n-colab"></select></div>
+        </div>
+        <div class="campo"><label for="n-obs">Observación</label><textarea id="n-obs" maxlength="255"></textarea></div>
+        <div class="campo"><label>Fotos</label><div class="fotos" id="n-fotos"></div></div>
+        <button class="boton" type="submit">GUARDAR TAG</button>
+        <div id="n-estado" class="estado"></div>
+      </form>
+    </section>
+
+    <!-- Mis registros -->
+    <section id="v-historial" class="vista" hidden>
+      <button class="volver" data-ir="inicio" type="button">‹ Inicio</button>
+      <div class="tarjeta">
+        <h1>Mis registros</h1>
+        <p class="nota">Lo que enviaste desde terreno y si Plan Infra ya lo aplicó.</p>
+        <div id="h-estado" class="estado"></div>
+        <div id="h-lista"></div>
+      </div>
+    </section>
+
+    <!-- Pendientes de envío -->
+    <section id="v-pendientes" class="vista" hidden>
+      <button class="volver" data-ir="inicio" type="button">‹ Inicio</button>
+      <div class="tarjeta">
+        <h1>Pendientes de envío</h1>
+        <p class="nota">Quedan guardados en el teléfono con sus fotos y se envían solos al volver la señal. No se duplican si se reintenta.</p>
+        <div id="p-lista"></div>
+        <button id="p-sync" class="boton" type="button" style="margin-top:12px">REINTENTAR AHORA</button>
+      </div>
+    </section>
+
+    <!-- Cuenta -->
+    <section id="v-cuenta" class="vista" hidden>
+      <button class="volver" data-ir="inicio" type="button">‹ Inicio</button>
+      <form id="f-cuenta" class="tarjeta" autocomplete="off" novalidate>
+        <h1>Mi cuenta</h1>
+        <p class="nota">Usuario: <b id="u-usuario"></b> · Dispositivo: <span id="u-disp" class="mono"></span></p>
+        <h2>Cambiar código</h2>
+        <div class="campo"><label for="u-actual">Código actual</label><input id="u-actual" type="password" maxlength="64" autocomplete="current-password"></div>
+        <div class="campo"><label for="u-nuevo">Código nuevo</label><input id="u-nuevo" type="password" minlength="6" maxlength="64" autocomplete="new-password"></div>
+        <button class="boton" type="submit">CAMBIAR CÓDIGO</button>
+        <div id="u-estado" class="estado"></div>
+      </form>
+    </section>
+  </main>
+  <p class="pie">TAG Terreno · Plan Infra · <span id="version"></span></p>
+
+  <input id="in-camara" type="file" accept="image/*" capture="environment" hidden>
+  <input id="in-galeria" type="file" accept="image/*" multiple hidden>
+  <div id="visor" class="visor oculto"><img id="visor-img" alt=""><p id="visor-txt"></p><button type="button" id="visor-cerrar">Cerrar</button></div>
+
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
