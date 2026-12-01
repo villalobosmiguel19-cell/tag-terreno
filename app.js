@@ -11,12 +11,12 @@
 (function () {
   'use strict';
 
-  const VERSION = 'tt-v2';
+  const VERSION = 'tt-v3';
   const API = (window.TT_CONFIG || {}).API_URL || '';
-  const K = { ses: 'tt_sesion', cat: 'tt_catalogo', cola: 'tt_cola', disp: 'tt_dispositivo', ult: 'tt_ultimo_usuario', hist: 'tt_historial_', bor: 'tt_borrador_nuevo' };
+  const K = { ses: 'tt_sesion', cat: 'tt_catalogo', cola: 'tt_cola', disp: 'tt_dispositivo', ult: 'tt_ultimo_usuario', hist: 'tt_historial_', bor: 'tt_borrador_nuevo', vista: 'tt_vista_lista', abiertos: 'tt_arbol_abiertos' };
   const $ = (id) => document.getElementById(id);
   const st = { sesion: null, cat: null, tag: null, sinc: false, filtro: { st: 'Pendiente', q: '', planta: '', crit: '' }, pagina: 60,
-    fotosCierre: [], fotosNuevo: [], fotosTag: [], fotosServidor: {} };
+    fotosCierre: [], fotosNuevo: [], fotosTag: [], fotosServidor: {}, vista: 'arbol', abiertos: new Set() };
   const TIPO_TXT = { foto: 'Fotos', estado: 'En Proceso', cierre: 'Cierre', nuevo: 'Nuevo TAG' };
   const EST_TXT = {
     guardado: ['Guardado en el teléfono', 'pend'], pendiente: ['Pendiente de envío', 'pend'],
@@ -191,7 +191,7 @@
   async function cargarCatalogo() {
     try {
       const r = await api('catalogo', {});
-      if (r.ok) { st.cat = r.catalogo; guardar(K.cat, st.cat); return true; }
+      if (r.ok) { st.cat = r.catalogo; st.nombresArbol = null; guardar(K.cat, st.cat); return true; }
       estado('x-estado', 'error', r.error || 'No se pudieron obtener los TAG.');
     } catch (e) { st.cat = st.cat || leer(K.cat, null); }
     return false;
@@ -220,10 +220,14 @@
     if (t.movil) return { tipo: t.movil.tipo, txt: (t.movil.tipo === 'cierre' ? 'Cierre enviado' : 'En Proceso enviado') + ' por ' + t.movil.nombre + ' · por aplicar' };
     return null;
   }
+  function rutaTexto(t) {
+    if (!st.nombresArbol) { st.nombresArbol = {}; ((st.cat && st.cat.arbol) || []).forEach((n) => { st.nombresArbol[n.k] = n.n; }); }
+    return String(t.ruta || '').split('>').map((k) => st.nombresArbol[k] || '').join(' ');
+  }
   function filtrados() {
     const f = st.filtro, q = f.q.toLowerCase();
     return tags().filter((t) => (!f.st || t.status_sp === f.st) && (!f.planta || t.planta === f.planta) && (!f.crit || t.criticidad === f.crit) &&
-      (!q || [t.tag, t.actividad, t.ubicacion, t.sub_ubicacion, t.observacion, t.zona].join(' ').toLowerCase().includes(q)))
+      (!q || [t.tag, t.actividad, t.ubicacion, t.sub_ubicacion, t.observacion, t.zona, rutaTexto(t)].join(' ').toLowerCase().includes(q)))
       .sort((a, b) => ((ORDEN_CRIT[a.criticidad] ?? 3) - (ORDEN_CRIT[b.criticidad] ?? 3)) || String(b.levantamiento).localeCompare(String(a.levantamiento)));
   }
   function pintarLista() {
@@ -233,18 +237,61 @@
     document.querySelectorAll('#t-chips .ch').forEach((c) => c.classList.toggle('on', c.dataset.st === st.filtro.st));
     if (!st.cat) { $('t-lista').innerHTML = '<p class="vacio">Sin datos. Vuelve al inicio y toca «Actualizar datos» con conexión.</p>'; $('t-total').textContent = ''; return; }
     const lista = filtrados();
-    $('t-total').textContent = lista.length + ' TAG · más críticos primero';
-    $('t-lista').innerHTML = lista.slice(0, st.pagina).map((t) => {
-      const m = movilDe(t), ce = claseEstado(t.status_sp);
-      return '<button type="button" class="tg ' + ce + '" data-tag="' + esc(t.tag) + '" data-id="' + esc(t.id) + '">' +
-        '<span class="l1"><span class="num">' + esc(t.tag || 'Sin TAG') + '</span>' + (t.criticidad ? '<span class="crit ' + esc(t.criticidad.toLowerCase()) + '">' + esc(t.criticidad) + '</span>' : '') + '</span>' +
-        '<span class="act">' + esc(t.actividad) + '</span>' +
-        '<span class="s">' + esc([t.ubicacion, t.sub_ubicacion].filter(Boolean).join(' › ')) + '</span>' +
-        (m ? '<span class="s" style="color:var(--ambar);font-weight:700">⏳ ' + esc(m.txt) + '</span>' : '') +
-        '<span class="pie2"><span>Levantado ' + esc(fechaCorta(t.levantamiento)) + '</span><span>📷 ' + (t.fotos || 0) + ' · <span class="est ' + ce + '">' + esc(t.status_sp) + '</span></span></span></button>';
-    }).join('') || '<p class="vacio">No hay TAG con esos filtros.</p>';
-    $('t-mas').classList.toggle('oculto', lista.length <= st.pagina);
+    const arbol = st.vista === 'arbol' && ((st.cat && st.cat.arbol) || []).length;
+    document.querySelectorAll('#t-vista button').forEach((b) => b.classList.toggle('activo', b.dataset.vista === (arbol ? 'arbol' : 'lista')));
+    $('t-total').textContent = lista.length + ' TAG · ' + (arbol ? 'por ubicación (como Órdenes de Trabajo)' : 'más críticos primero');
+    if (arbol) { pintarArbol(lista); $('t-mas').classList.add('oculto'); }
+    else {
+      $('t-lista').innerHTML = lista.slice(0, st.pagina).map(tarjetaTag).join('') || '<p class="vacio">No hay TAG con esos filtros.</p>';
+      $('t-mas').classList.toggle('oculto', lista.length <= st.pagina);
+    }
     document.querySelectorAll('#t-lista [data-tag]').forEach((b) => b.addEventListener('click', () => abrirTag(b.dataset.tag, Number(b.dataset.id))));
+  }
+  function tarjetaTag(t) {
+    const m = movilDe(t), ce = claseEstado(t.status_sp);
+    return '<button type="button" class="tg ' + ce + '" data-tag="' + esc(t.tag) + '" data-id="' + esc(t.id) + '">' +
+      '<span class="l1"><span class="num">' + esc(t.tag || 'Sin TAG') + '</span>' + (t.criticidad ? '<span class="crit ' + esc(t.criticidad.toLowerCase()) + '">' + esc(t.criticidad) + '</span>' : '') + '</span>' +
+      '<span class="act">' + esc(t.actividad) + '</span>' +
+      '<span class="s">' + esc([t.ubicacion, t.sub_ubicacion].filter(Boolean).join(' › ')) + '</span>' +
+      (m ? '<span class="s" style="color:var(--ambar);font-weight:700">⏳ ' + esc(m.txt) + '</span>' : '') +
+      '<span class="pie2"><span>Levantado ' + esc(fechaCorta(t.levantamiento)) + '</span><span>📷 ' + (t.fotos || 0) + ' · <span class="est ' + ce + '">' + esc(t.status_sp) + '</span></span></span></button>';
+  }
+
+  // ── Árbol de ubicaciones (el mismo de «Ubicaciones» que usa la lista de OT de Plan Infra) ──
+  function pintarArbol(lista) {
+    const nodos = {}, raices = [];
+    (st.cat.arbol || []).forEach((n) => { nodos[n.k] = { k: n.k, n: n.n, l: n.l, hijos: [], tags: [] }; });
+    (st.cat.arbol || []).forEach((n) => { if (n.p && nodos[n.p]) nodos[n.p].hijos.push(nodos[n.k]); else raices.push(nodos[n.k]); });
+    const sin = { k: 'sin', n: 'Sin clasificar', l: 'sin', hijos: [], tags: [] };
+    lista.forEach((t) => { const r = String(t.ruta || '').split('>'); const nodo = nodos[r[r.length - 1]]; (nodo || sin).tags.push(t); });
+    const contar = (nodo) => {
+      const c = { total: nodo.tags.length, Pendiente: 0, 'En Proceso': 0, Programada: 0, Critica: 0, Mayor: 0, Menor: 0 };
+      const sumar = (t) => { if (c[t.status_sp] !== undefined) c[t.status_sp]++; if (c[t.criticidad] !== undefined) c[t.criticidad]++; };
+      nodo.tags.forEach(sumar);
+      nodo.hijos.forEach((h) => { const ch = contar(h); Object.keys(c).forEach((k) => { c[k] += ch[k]; }); });
+      nodo.c = c;
+      return c;
+    };
+    raices.concat(sin).forEach(contar);
+    const abrirTodo = !!st.filtro.q;
+    const icono = { plant: '🏭', location: '📍', sin: '❔' };
+    const html = (nodo) => {
+      if (!nodo.c.total) return '';
+      const c = nodo.c, alerta = c.Critica ? 'critica' : c.Mayor ? 'mayor' : c.Menor ? 'menor' : 'nada';
+      const abierto = abrirTodo || st.abiertos.has(nodo.k);
+      return '<details class="arb al-' + alerta + '" data-k="' + esc(nodo.k) + '"' + (abierto ? ' open' : '') + '><summary>' +
+        '<span class="arb-n">' + (icono[nodo.l] || '📁') + ' ' + esc(nodo.n) + ' <b>' + c.total + '</b></span>' +
+        '<span class="arb-c"><span class="c-pend">' + c.Pendiente + ' pend.</span><span class="c-proc">' + c['En Proceso'] + ' proc.</span><span class="c-prog">' + c.Programada + ' prog.</span>' +
+        (c.Critica ? '<span class="crit critica">Crít ' + c.Critica + '</span>' : '') + (c.Mayor ? '<span class="crit mayor">May ' + c.Mayor + '</span>' : '') +
+        (c.Menor ? '<span class="crit">Men ' + c.Menor + '</span>' : '') + '</span></summary><div class="arb-h">' +
+        (nodo.tags.length && nodo.hijos.some((h) => h.c.total) ? '<p class="arb-sub">TAG ' + (nodo.l === 'plant' ? 'de la planta' : 'de esta ubicación') + ' sin ubicación más específica</p>' : '') +
+        nodo.tags.map(tarjetaTag).join('') + nodo.hijos.map(html).join('') + '</div></details>';
+    };
+    $('t-lista').innerHTML = raices.concat(sin).map(html).join('') || '<p class="vacio">No hay TAG con esos filtros.</p>';
+    document.querySelectorAll('#t-lista details.arb').forEach((d) => d.addEventListener('toggle', () => {
+      if (d.open) st.abiertos.add(d.dataset.k); else st.abiertos.delete(d.dataset.k);
+      guardar(K.abiertos, [...st.abiertos]);
+    }));
   }
 
   // ── Detalle ──
@@ -531,6 +578,8 @@
     $('t-crit').addEventListener('change', (e) => { st.filtro.crit = e.target.value; pintarLista(); });
     document.querySelectorAll('#t-chips .ch').forEach((c) => c.addEventListener('click', () => { st.filtro.st = c.dataset.st; st.pagina = 60; pintarLista(); }));
     $('t-mas').addEventListener('click', () => { st.pagina += 60; pintarLista(); });
+    st.vista = leer(K.vista, 'arbol') === 'lista' ? 'lista' : 'arbol'; st.abiertos = new Set(leer(K.abiertos, []));
+    document.querySelectorAll('#t-vista button').forEach((b) => b.addEventListener('click', () => { st.vista = b.dataset.vista; guardar(K.vista, st.vista); pintarLista(); }));
     $('x-proceso').addEventListener('click', marcarProceso);
     $('x-cerrar').addEventListener('click', abrirCierre);
     $('x-enviar-fotos').addEventListener('click', subirFotosTag);

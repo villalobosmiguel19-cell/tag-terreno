@@ -16,14 +16,16 @@
 
 const ARCHIVO = 'GAS_TAG_Terreno';
 const CARPETA_FOTOS = 'TAG_TERRENO_FOTOS';
-const H = { USU: 'Usuarios', TAGS: 'Tags', LIS: 'Listas', MOV: 'Movimientos', FOT: 'Fotos', SYNC: 'Sincronizacion',
+const H = { USU: 'Usuarios', TAGS: 'Tags', LIS: 'Listas', ARB: 'Arbol', MOV: 'Movimientos', FOT: 'Fotos', SYNC: 'Sincronizacion',
   ERR: 'Errores', AUD: 'Auditoria' };
+const ENC_ARB = ['Clave', 'Padre', 'Nombre', 'Nivel'];   // árbol de Ubicaciones de Plan Infra (el mismo de la lista de OT)
 const ENC_USU = ['UID', 'Usuario', 'Nombre', 'Rol', 'Activo', 'Módulos', 'Clave inicial emitida'];
 // Campos de un TAG (mismo nombre que en la bandeja de levantamientos de Plan Infra)
 const CAMPOS_TAG = ['id', 'sp_id', 'tag', 'actividad', 'observacion', 'planta', 'zona', 'ubicacion', 'sub_ubicacion',
-  'criticidad', 'clase', 'clase_m', 'status_sp', 'levantamiento', 'responsable', 'ot_sap', 'colaborador', 'ot'];
+  'criticidad', 'clase', 'clase_m', 'status_sp', 'levantamiento', 'responsable', 'ot_sap', 'colaborador', 'ot', 'ruta'];
 const ENC_TAGS = ['ID Plan Infra', 'ID SharePoint', 'Tag', 'Actividad', 'Observación', 'Planta', 'Zona', 'Ubicación',
-  'Sub ubicación', 'Criticidad', 'Clase', 'Clase M', 'Status', 'Levantamiento', 'Responsable', 'OT SAP', 'Colaborador', 'OT Plan Infra'];
+  'Sub ubicación', 'Criticidad', 'Clase', 'Clase M', 'Status', 'Levantamiento', 'Responsable', 'OT SAP', 'Colaborador', 'OT Plan Infra',
+  'Ruta ubicación'];
 const ENC_MOV = ['ID origen', 'Recepción', 'Recibido (servidor)', 'Fecha teléfono', 'Usuario', 'Nombre', 'Tipo',
   'ID Plan Infra', 'Tag', 'Actividad', 'Datos', 'Fotos', 'Estado', 'Mensaje Plan Infra', 'Aplicado en', 'Actualizado', 'Dispositivo'];
 const ENC_FOT = ['ID foto', 'ID origen', 'Tag', 'Momento', 'Archivo Drive', 'Nombre', 'Bytes', 'Subida', 'Usuario', 'Miniatura'];
@@ -51,6 +53,7 @@ function configurar() {
   asegurar_(ss, H.USU, ENC_USU);
   asegurar_(ss, H.TAGS, ENC_TAGS).getRange('A:C').setNumberFormat('@');
   asegurar_(ss, H.LIS, ['Lista', 'Valor']).getRange('A:B').setNumberFormat('@');
+  asegurar_(ss, H.ARB, ENC_ARB).getRange('A:D').setNumberFormat('@');
   const mov = asegurar_(ss, H.MOV, ENC_MOV);
   mov.getRange('A:B').setNumberFormat('@'); mov.getRange('I:I').setNumberFormat('@');
   asegurar_(ss, H.FOT, ENC_FOT).getRange('A:C').setNumberFormat('@');
@@ -316,8 +319,16 @@ function publicarTags_(p) {
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(30000)) throw falla_('Servidor ocupado. Reintenta.', 'OCUPADO');
   try {
+    hoja_(H.TAGS).getRange(1, 1, 1, ENC_TAGS.length).setValues([ENC_TAGS]).setFontWeight('bold').setBackground('#0B2545').setFontColor('#FFFFFF');
     reemplazar_(hoja_(H.TAGS), ENC_TAGS.length, filas);
     reemplazar_(hoja_(H.LIS), 2, lis);
+    if (Array.isArray(p.arbol)) {
+      const ss = SpreadsheetApp.openById(prop_('SHEET_ID'));
+      const arb = asegurar_(ss, H.ARB, ENC_ARB);
+      arb.getRange('A:D').setNumberFormat('@');
+      reemplazar_(arb, ENC_ARB.length, p.arbol.map(function (n) {
+        return [texto_(n.k, 30), texto_(n.p, 30), txt_(texto_(n.n, 120)), texto_(n.l, 12)]; }));
+    }
     PropertiesService.getScriptProperties().setProperty('PUBLICADO', texto_(p.publicado, 25));
     SpreadsheetApp.flush();
   } finally { lock.releaseLock(); }
@@ -374,8 +385,16 @@ function catalogo_(s) {
   }
   const fotos = conteoFotos_();
   tags.forEach(function (t) { t.fotos = fotos[t.tag] || 0; if (pend[t.tag]) t.movil = pend[t.tag]; });
-  return { publicado: prop_('PUBLICADO') || '', tags: tags, listas: lis, nuevos: nuevos,
+  return { publicado: prop_('PUBLICADO') || '', tags: tags, listas: lis, nuevos: nuevos, arbol: arbol_(),
     hoja: s.rol === 'supervisor' ? (prop_('HOJA_URL') || '') : '', usuario: s.u, nombre: s.nombre, rol: s.rol };
+}
+
+function arbol_() {
+  const sh = SpreadsheetApp.openById(prop_('SHEET_ID')).getSheetByName(H.ARB);
+  if (!sh || sh.getLastRow() < 2) return [];
+  return sh.getRange(2, 1, sh.getLastRow() - 1, ENC_ARB.length).getValues()
+    .filter(function (r) { return r[0]; })
+    .map(function (r) { return { k: String(r[0]), p: String(r[1]), n: String(r[2]), l: String(r[3]) }; });
 }
 
 function conteoFotos_() {
