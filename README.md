@@ -33,9 +33,11 @@ Celular (esta PWA) ─HTTPS─► Apps Script + hoja + Drive ◄─HTTPS salient
 1. **Apps Script** (cuenta de Google del supervisor, la misma de las otras apps): nuevo proyecto `GAS_TAG_Terreno` →
    pegar `Code.gs` y `appsscript.json` → ejecutar `configurar()` (pide permiso de Hojas y Drive; crea la hoja
    `GAS_TAG_Terreno` y la carpeta `TAG_TERRENO_FOTOS`) → ejecutar `generarClavePlanInfra()` y copiar el valor del registro.
-2. **Usuarios:** en la hoja, pestaña `Usuarios` (Usuario · Nombre · Rol `supervisor`/`tecnico` · Activo `SI` · Módulos `tag`).
-   Por cada usuario, en *Configuración del proyecto › Propiedades de script*: `CODIGO_INICIAL_<usuario>` = código inicial
-   (lo escribe el supervisor). En el primer ingreso cada uno define su código personal y el inicial se borra.
+2. **Usuarios (igual que Materiales SAP):** se crean en Plan Infra › *TAG Terreno* › **Usuarios de la app** (permiso
+   `admin.usuarios`). Al crear uno se muestra UNA vez su **clave inicial** de un solo uso (####-####) para entregarla en
+   persona; Plan Infra publica a Google solo su huella. En el primer ingreso cada uno define su clave personal (solo
+   Google la conoce). «Nueva clave inicial» anula la anterior; «Desactivar» corta su sesión. Nada se toca en Apps Script.
+   La pestaña `Usuarios` de la hoja es una copia de solo lectura.
 3. **Implementar › Aplicación web** (ejecutar como: yo; acceso: cualquier usuario) → copiar la URL `/exec` a `config.js`.
 4. **GitHub Pages:** repositorio público con esta carpeta (sin `servidor/` si se prefiere) → rama `main`, carpeta raíz.
 5. **Plan Infra** — en `.env`:
@@ -49,7 +51,7 @@ Celular (esta PWA) ─HTTPS─► Apps Script + hoja + Drive ◄─HTTPS salient
 
 ## Agregar un módulo nuevo
 * App: un bloque `<div class="menu" data-modulo="<clave>">` en la vista Inicio + sus vistas; el bloque se muestra solo
-  a quien tenga esa clave en la columna *Módulos* de la hoja `Usuarios`.
+  a quien tenga esa clave en sus módulos (campo `modulos` del usuario en Plan Infra, `usuarios.MODULOS`).
 * Servidor: nuevas acciones en `despachar_` y sus pestañas en `configurar()` (las existentes no se tocan).
 * Subir `VERSION` en `sw.js` y en `app.js` (p. ej. `tt-v2`) para que los teléfonos tomen la versión nueva.
 

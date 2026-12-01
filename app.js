@@ -11,7 +11,7 @@
 (function () {
   'use strict';
 
-  const VERSION = 'tt-v1';
+  const VERSION = 'tt-v2';
   const API = (window.TT_CONFIG || {}).API_URL || '';
   const K = { ses: 'tt_sesion', cat: 'tt_catalogo', cola: 'tt_cola', disp: 'tt_dispositivo', ult: 'tt_ultimo_usuario', hist: 'tt_historial_', bor: 'tt_borrador_nuevo' };
   const $ = (id) => document.getElementById(id);
@@ -156,7 +156,7 @@
   async function ingresar(ev) {
     ev.preventDefault();
     const usuario = $('l-usuario').value.trim().toLowerCase(), codigo = $('l-codigo').value;
-    if (!usuario || !codigo) { estado('l-estado', 'error', 'Ingresa tu usuario y tu código.'); return; }
+    if (!usuario || !codigo) { estado('l-estado', 'error', 'Ingresa tu usuario y tu clave.'); return; }
     estado('l-estado', 'enviando', 'Verificando…');
     try {
       const r = await api('login', { usuario: usuario, codigo: codigo, dispositivo: dispositivo() });
@@ -171,8 +171,8 @@
   async function definirCodigo(ev) {
     ev.preventDefault();
     const n = $('d-nuevo').value, r2 = $('d-repetir').value;
-    if (n.length < 6) { estado('d-estado', 'error', 'El código debe tener al menos 6 caracteres.'); return; }
-    if (n !== r2) { estado('d-estado', 'error', 'Los códigos no coinciden.'); return; }
+    if (n.length < 6) { estado('d-estado', 'error', 'La clave debe tener al menos 6 caracteres.'); return; }
+    if (n !== r2) { estado('d-estado', 'error', 'Las claves no coinciden.'); return; }
     try {
       const r = await api('definirCodigo', { nuevo: n });
       if (!r.ok) { estado('d-estado', 'error', r.error); return; }
@@ -508,7 +508,7 @@
     ev.preventDefault();
     try {
       const r = await api('cambiarCodigo', { actual: $('u-actual').value, nuevo: $('u-nuevo').value });
-      if (r.ok) { $('u-actual').value = $('u-nuevo').value = ''; estado('u-estado', 'ok', 'Código cambiado.'); }
+      if (r.ok) { $('u-actual').value = $('u-nuevo').value = ''; estado('u-estado', 'ok', 'Clave cambiada.'); }
       else estado('u-estado', 'error', r.error);
     } catch (e) { estado('u-estado', 'error', 'No se pudo cambiar.', e.message); }
   }

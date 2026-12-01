@@ -10,15 +10,15 @@
  *
  * Mismo mecanismo que Control Suministros y Materiales SAP (otra hoja, otra clave, otro proyecto).
  * Puesta en marcha (una vez): ejecutar configurar() y luego generarClavePlanInfra() (copiar el valor a
- * TAG_GAS_CLAVE del .env de Plan Infra). Usuarios: hoja «Usuarios» + propiedad de script
- * CODIGO_INICIAL_<usuario> (la escribe el supervisor). En el primer ingreso cada uno define su código personal.
+ * TAG_GAS_CLAVE del .env de Plan Infra). Usuarios: se crean en Plan Infra (TAG Terreno › Usuarios de la app) con una
+ * clave inicial de un solo uso; Plan Infra publica solo su huella. En el primer ingreso cada uno define su clave personal.
  */
 
 const ARCHIVO = 'GAS_TAG_Terreno';
 const CARPETA_FOTOS = 'TAG_TERRENO_FOTOS';
 const H = { USU: 'Usuarios', TAGS: 'Tags', LIS: 'Listas', MOV: 'Movimientos', FOT: 'Fotos', SYNC: 'Sincronizacion',
   ERR: 'Errores', AUD: 'Auditoria' };
-const ENC_USU = ['Usuario', 'Nombre', 'Rol', 'Activo', 'Módulos'];
+const ENC_USU = ['UID', 'Usuario', 'Nombre', 'Rol', 'Activo', 'Módulos', 'Clave inicial emitida'];
 // Campos de un TAG (mismo nombre que en la bandeja de levantamientos de Plan Infra)
 const CAMPOS_TAG = ['id', 'sp_id', 'tag', 'actividad', 'observacion', 'planta', 'zona', 'ubicacion', 'sub_ubicacion',
   'criticidad', 'clase', 'clase_m', 'status_sp', 'levantamiento', 'responsable', 'ot_sap', 'colaborador', 'ot'];
@@ -48,8 +48,7 @@ function configurar() {
   if (id) { try { ss = SpreadsheetApp.openById(id); } catch (e) { ss = null; } }
   if (!ss) { ss = SpreadsheetApp.create(ARCHIVO); props.setProperty('SHEET_ID', ss.getId()); }
   const inicial = ss.getSheets()[0];
-  const usu = asegurar_(ss, H.USU, ENC_USU);
-  if (usu.getLastRow() === 1) usu.appendRow(['supervisor', 'Supervisor', 'supervisor', 'SI', 'tag']);
+  asegurar_(ss, H.USU, ENC_USU);
   asegurar_(ss, H.TAGS, ENC_TAGS).getRange('A:C').setNumberFormat('@');
   asegurar_(ss, H.LIS, ['Lista', 'Valor']).getRange('A:B').setNumberFormat('@');
   const mov = asegurar_(ss, H.MOV, ENC_MOV);
@@ -66,7 +65,7 @@ function configurar() {
   props.setProperty('HOJA_URL', ss.getUrl());
   Logger.log('Hoja lista: ' + ss.getUrl());
   Logger.log('Carpeta de fotos: ' + carpeta.getUrl());
-  Logger.log('Siguiente: generarClavePlanInfra() y CODIGO_INICIAL_<usuario> en Propiedades de script.');
+  Logger.log('Siguiente: generarClavePlanInfra(). Los usuarios se crean en Plan Infra.');
 }
 
 /** Genera (o rota) la clave compartida con Plan Infra DENTRO de Google. Copiar el valor del registro de
@@ -114,6 +113,7 @@ function despachar_(p) {
     case 'login': return login_(p);
     // Plan Infra (clave propia)
     case 'publicarTags': return publicarTags_(p);
+    case 'publicarUsuarios': return publicarUsuarios_(p);
     case 'pendientes': return pendientes_(p);
     case 'descargarFoto': validarClavePlanInfra_(p.clave); return { ok: true, foto: fotoCompleta_(p.foto_id) };
     case 'confirmar': return confirmar_(p);
@@ -137,19 +137,73 @@ function despachar_(p) {
 }
 
 // ───────────────────────── Usuarios y sesiones ─────────────────────────
+// Los usuarios los crea y PUBLICA Plan Infra (igual que Materiales SAP): uid, usuario, nombre, rol, activo, módulos y la
+// huella de la CLAVE INICIAL de un solo uso (sal + hash + fecha de emisión). La clave personal que define cada uno en su
+// primer ingreso vive solo aquí (propiedad HASH_<uid> = emitido|sal:hash); una clave inicial nueva la anula.
 
+function guardarUsuarios_(lista) {
+  const limpio = lista.map(function (u) {
+    return { uid: texto_(u.uid, 12), usuario: texto_(u.usuario, 40).toLowerCase(), nombre: texto_(u.nombre, 120),
+      rol: u.rol === 'supervisor' ? 'supervisor' : 'tecnico', activo: u.activo === true,
+      modulos: (Array.isArray(u.modulos) ? u.modulos : ['tag']).map(function (m) { return texto_(m, 20); }),
+      sal: texto_(u.sal, 64), hash: texto_(u.hash, 64), emitido: texto_(u.emitido, 25) };
+  }).filter(function (u) { return /^U\d+$/.test(u.uid) && u.usuario && u.sal && u.hash && u.emitido; });
+  const txt = JSON.stringify(limpio);
+  const props = PropertiesService.getScriptProperties();
+  const n = Math.ceil(txt.length / 8000) || 1, anterior = Number(props.getProperty('USU_N') || 0);
+  const nuevo = { USU_N: String(n) };
+  for (let i = 0; i < n; i++) nuevo['USU_' + i] = txt.substr(i * 8000, 8000);
+  props.setProperties(nuevo);
+  for (let i = n; i < anterior; i++) props.deleteProperty('USU_' + i);
+  CacheService.getScriptCache().remove('usuarios');
+  // Copia legible en la hoja (sin huellas)
+  const sh = hoja_(H.USU);
+  sh.clearContents();
+  sh.getRange(1, 1, 1, ENC_USU.length).setValues([ENC_USU]).setFontWeight('bold').setBackground('#0B2545').setFontColor('#FFFFFF');
+  if (limpio.length) sh.getRange(2, 1, limpio.length, ENC_USU.length).setValues(limpio.map(function (u) {
+    return [u.uid, u.usuario, txt_(u.nombre), u.rol, u.activo ? 'SI' : 'NO', u.modulos.join(','), u.emitido.replace('T', ' ')]; }));
+  return limpio.length;
+}
+
+function publicarUsuarios_(p) {
+  validarClavePlanInfra_(p.clave);
+  if (!Array.isArray(p.usuarios)) throw falla_('Datos incompletos.');
+  const n = guardarUsuarios_(p.usuarios);
+  hoja_(H.SYNC).appendRow([new Date(), 'publicarUsuarios', n + ' usuarios']);
+  return { ok: true, usuarios: n };
+}
+
+/** Usuarios publicados, por nombre de usuario. */
 function usuarios_() {
-  const v = hoja_(H.USU).getDataRange().getValues();
-  const m = {};
-  for (let i = 1; i < v.length; i++) {
-    const u = String(v[i][0]).trim().toLowerCase();
-    if (!u) continue;
-    m[u] = { usuario: u, nombre: String(v[i][1]).trim() || u,
-      rol: String(v[i][2]).trim().toLowerCase() === 'supervisor' ? 'supervisor' : 'tecnico',
-      activo: String(v[i][3]).trim().toUpperCase() === 'SI',
-      modulos: (String(v[i][4] || 'tag').toLowerCase().match(/[a-z_]+/g) || ['tag']) };
+  const cache = CacheService.getScriptCache();
+  let txt = cache.get('usuarios');
+  if (!txt) {
+    const props = PropertiesService.getScriptProperties();
+    const n = Number(props.getProperty('USU_N') || 0);
+    txt = '';
+    for (let i = 0; i < n; i++) txt += props.getProperty('USU_' + i) || '';
+    txt = txt || '[]';
+    if (txt.length < 95000) cache.put('usuarios', txt, 600);
   }
+  const m = {};
+  JSON.parse(txt).forEach(function (u) { m[u.usuario] = u; });
   return m;
+}
+
+function porUid_(uid) {
+  const m = usuarios_();
+  for (const k in m) if (m[k].uid === uid) return m[k];
+  return null;
+}
+
+/** Clave personal vigente: solo vale si se definió con la clave inicial ACTUAL. */
+function personal_(usr) {
+  const v = PropertiesService.getScriptProperties().getProperty('HASH_' + usr.uid);
+  if (!v) return null;
+  const partes = v.split('|');
+  if (partes[0] !== usr.emitido) return null;
+  const sh = partes[1].split(':');
+  return { sal: sh[0], hash: sh[1] };
 }
 
 function login_(p) {
@@ -160,30 +214,22 @@ function login_(p) {
   const fallos = Number(cache.get(claveFallos) || 0);
   if (fallos >= MAX_FALLOS) throw falla_('Demasiados intentos fallidos. Espera 15 minutos.', 'BLOQUEO');
   const usr = usuarios_()[u];
-  const props = PropertiesService.getScriptProperties();
   let ok = false, cambiar = false;
   if (usr && usr.activo && codigo) {
-    const guardado = props.getProperty('HASH_' + u);
-    const inicial = props.getProperty('CODIGO_INICIAL_' + u);
-    if (inicial) {                     // código inicial nuevo del supervisor: obliga a definir uno personal
-      ok = codigo === inicial; cambiar = ok;
-    }
-    if (!ok && guardado) {
-      const partes = guardado.split(':');
-      ok = hash_(codigo, partes[0]) === partes[1];
-      cambiar = false;
-    }
+    const personal = personal_(usr);
+    if (personal) ok = hash_(codigo, personal.sal) === personal.hash;
+    else { ok = hash_(codigo, usr.sal) === usr.hash; cambiar = ok; }
   }
   if (!ok) {
     cache.put(claveFallos, String(fallos + 1), VENTANA_FALLOS);
     auditar_(u || '?', 'Ingreso rechazado', '');
-    throw falla_('Usuario o código incorrecto.', 'CREDENCIALES');
+    throw falla_('Usuario o clave incorrecta.', 'CREDENCIALES');
   }
   cache.remove(claveFallos);
   const token = Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '');
-  const s = { u: u, nombre: usr.nombre, rol: usr.rol, cambiar: cambiar, disp: texto_(p.dispositivo, 40) };
+  const s = { uid: usr.uid, u: u, nombre: usr.nombre, rol: usr.rol, cambiar: cambiar, disp: texto_(p.dispositivo, 40) };
   cache.put('s_' + token, JSON.stringify(s), SESION_SEG);
-  auditar_(u, cambiar ? 'Ingreso con código inicial' : 'Inicio de sesión', 'Dispositivo ' + s.disp);
+  auditar_(u, cambiar ? 'Ingreso con clave inicial' : 'Inicio de sesión', 'Dispositivo ' + s.disp);
   return { ok: true, token: token, usuario: u, nombre: usr.nombre, rol: usr.rol, modulos: usr.modulos, cambiar: cambiar };
 }
 
@@ -193,10 +239,11 @@ function sesion_(token) {
   const v = cache.get('s_' + token);
   if (!v) throw falla_('Tu sesión venció. Ingresa de nuevo.', 'SESION');
   const s = JSON.parse(v);
-  const usr = usuarios_()[s.u];
-  if (!usr || !usr.activo) { cache.remove('s_' + token); throw falla_('Usuario desactivado.', 'SESION'); }
-  s.nombre = usr.nombre; s.rol = usr.rol; s.modulos = usr.modulos; s.token = token;
-  cache.put('s_' + token, JSON.stringify({ u: s.u, nombre: s.nombre, rol: s.rol, cambiar: s.cambiar, disp: s.disp }), SESION_SEG);
+  const usr = s.uid ? porUid_(s.uid) : null;
+  if (!usr || !usr.activo) { cache.remove('s_' + token); throw falla_('Tu acceso a la app fue desactivado en Plan Infra.', 'SESION'); }
+  if (!s.cambiar && !personal_(usr)) { cache.remove('s_' + token); throw falla_('Tu clave cambió. Ingresa de nuevo.', 'SESION'); }
+  s.u = usr.usuario; s.nombre = usr.nombre; s.rol = usr.rol; s.modulos = usr.modulos; s.token = token;
+  cache.put('s_' + token, JSON.stringify({ uid: s.uid, u: s.u, nombre: s.nombre, rol: s.rol, cambiar: s.cambiar, disp: s.disp }), SESION_SEG);
   return s;
 }
 
@@ -209,37 +256,35 @@ function hash_(codigo, sal) {
   return Utilities.base64Encode(b);
 }
 
-function guardarHash_(u, codigo) {
+function guardarPersonal_(usr, codigo) {
   const sal = Utilities.getUuid().replace(/-/g, '');
-  PropertiesService.getScriptProperties().setProperty('HASH_' + u, sal + ':' + hash_(codigo, sal));
+  PropertiesService.getScriptProperties().setProperty('HASH_' + usr.uid, usr.emitido + '|' + sal + ':' + hash_(codigo, sal));
 }
 
 function validarCodigoNuevo_(c) {
   c = String(c || '');
-  if (c.length < MIN_CODIGO || c.length > 64) throw falla_('El código debe tener entre ' + MIN_CODIGO + ' y 64 caracteres.');
+  if (c.length < MIN_CODIGO || c.length > 64) throw falla_('La clave debe tener entre ' + MIN_CODIGO + ' y 64 caracteres.');
 }
 
 function definirCodigo_(s, p) {
-  if (!s.cambiar) throw falla_('Tu código ya está definido. Usa «Cambiar código».');
-  const props = PropertiesService.getScriptProperties();
+  if (!s.cambiar) throw falla_('Tu clave ya está definida. Usa «Cambiar clave».');
+  const usr = porUid_(s.uid);
   validarCodigoNuevo_(p.nuevo);
-  if (String(p.nuevo) === props.getProperty('CODIGO_INICIAL_' + s.u)) throw falla_('Elige un código distinto del inicial.');
-  guardarHash_(s.u, String(p.nuevo));
-  props.deleteProperty('CODIGO_INICIAL_' + s.u);
+  if (hash_(String(p.nuevo), usr.sal) === usr.hash) throw falla_('Elige una clave distinta de la inicial.');
+  guardarPersonal_(usr, String(p.nuevo));
   s.cambiar = false;
-  CacheService.getScriptCache().put('s_' + s.token, JSON.stringify({ u: s.u, nombre: s.nombre, rol: s.rol, cambiar: false, disp: s.disp }), SESION_SEG);
-  auditar_(s.u, 'Código personal definido', '');
+  CacheService.getScriptCache().put('s_' + s.token, JSON.stringify({ uid: s.uid, u: s.u, nombre: s.nombre, rol: s.rol, cambiar: false, disp: s.disp }), SESION_SEG);
+  auditar_(s.u, 'Clave personal definida', '');
   return { ok: true };
 }
 
 function cambiarCodigo_(s, p) {
-  const guardado = PropertiesService.getScriptProperties().getProperty('HASH_' + s.u);
-  if (!guardado) throw falla_('No hay código registrado.');
-  const partes = guardado.split(':');
-  if (hash_(String(p.actual || ''), partes[0]) !== partes[1]) throw falla_('El código actual no es correcto.');
+  const usr = porUid_(s.uid);
+  const personal = personal_(usr);
+  if (!personal || hash_(String(p.actual || ''), personal.sal) !== personal.hash) throw falla_('La clave actual no es correcta.');
   validarCodigoNuevo_(p.nuevo);
-  guardarHash_(s.u, String(p.nuevo));
-  auditar_(s.u, 'Cambio de código', '');
+  guardarPersonal_(usr, String(p.nuevo));
+  auditar_(s.u, 'Cambio de clave', '');
   return { ok: true };
 }
 
@@ -277,6 +322,7 @@ function publicarTags_(p) {
     SpreadsheetApp.flush();
   } finally { lock.releaseLock(); }
   CacheService.getScriptCache().remove("catalogo");
+  if (Array.isArray(p.usuarios)) guardarUsuarios_(p.usuarios);
   hoja_(H.SYNC).appendRow([new Date(), 'publicarTags', filas.length + ' TAG · ' + lis.length + ' opciones · ' + texto_(p.publicado, 25)]);
   return { ok: true, tags: filas.length };
 }

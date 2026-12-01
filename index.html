@@ -28,13 +28,13 @@
     <section id="v-login" class="vista" hidden>
       <form id="f-login" class="tarjeta" autocomplete="off" novalidate>
         <h1>Ingreso</h1>
-        <p class="nota">Usa tu <b>usuario</b> y tu <b>código</b>. La primera vez, el código inicial que te entregó el supervisor.</p>
+        <p class="nota">Usa tu <b>usuario de la app</b> y tu <b>clave</b>. La primera vez, la clave inicial que te entregó el supervisor.</p>
         <div class="campo">
           <label for="l-usuario">Usuario</label>
           <input id="l-usuario" type="text" maxlength="40" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="username" required>
         </div>
         <div class="campo">
-          <label for="l-codigo">Código</label>
+          <label for="l-codigo">Clave</label>
           <input id="l-codigo" type="password" maxlength="64" autocomplete="current-password" required>
         </div>
         <button class="boton" type="submit">INGRESAR</button>
@@ -45,11 +45,11 @@
     <!-- Definir código personal (primer ingreso) -->
     <section id="v-definir" class="vista" hidden>
       <form id="f-definir" class="tarjeta" autocomplete="off" novalidate>
-        <h1>Define tu código personal</h1>
-        <p class="nota">Ingresaste con el código inicial. Elige ahora tu código personal (mínimo 6 caracteres). No lo compartas.</p>
-        <div class="campo"><label for="d-nuevo">Código nuevo</label><input id="d-nuevo" type="password" minlength="6" maxlength="64" autocomplete="new-password" required></div>
-        <div class="campo"><label for="d-repetir">Repetir código</label><input id="d-repetir" type="password" minlength="6" maxlength="64" autocomplete="new-password" required></div>
-        <button class="boton" type="submit">GUARDAR CÓDIGO</button>
+        <h1>Define tu clave personal</h1>
+        <p class="nota">Ingresaste con la clave inicial. Elige ahora tu clave personal (mínimo 6 caracteres). No la compartas.</p>
+        <div class="campo"><label for="d-nuevo">Clave nueva</label><input id="d-nuevo" type="password" minlength="6" maxlength="64" autocomplete="new-password" required></div>
+        <div class="campo"><label for="d-repetir">Repetir clave</label><input id="d-repetir" type="password" minlength="6" maxlength="64" autocomplete="new-password" required></div>
+        <button class="boton" type="submit">GUARDAR CLAVE</button>
         <div id="d-estado" class="estado"></div>
       </form>
     </section>
@@ -199,10 +199,10 @@
       <form id="f-cuenta" class="tarjeta" autocomplete="off" novalidate>
         <h1>Mi cuenta</h1>
         <p class="nota">Usuario: <b id="u-usuario"></b> · Dispositivo: <span id="u-disp" class="mono"></span></p>
-        <h2>Cambiar código</h2>
-        <div class="campo"><label for="u-actual">Código actual</label><input id="u-actual" type="password" maxlength="64" autocomplete="current-password"></div>
-        <div class="campo"><label for="u-nuevo">Código nuevo</label><input id="u-nuevo" type="password" minlength="6" maxlength="64" autocomplete="new-password"></div>
-        <button class="boton" type="submit">CAMBIAR CÓDIGO</button>
+        <h2>Cambiar clave</h2>
+        <div class="campo"><label for="u-actual">Clave actual</label><input id="u-actual" type="password" maxlength="64" autocomplete="current-password"></div>
+        <div class="campo"><label for="u-nuevo">Clave nueva</label><input id="u-nuevo" type="password" minlength="6" maxlength="64" autocomplete="new-password"></div>
+        <button class="boton" type="submit">CAMBIAR CLAVE</button>
         <div id="u-estado" class="estado"></div>
       </form>
     </section>
