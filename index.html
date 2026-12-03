@@ -66,6 +66,7 @@
       <div class="menu" data-modulo="tag">
         <button class="mbtn" data-ir="lista" type="button"><span class="ico">🏷</span>Ver TAG</button>
         <button class="mbtn" data-ir="nuevo" type="button"><span class="ico">＋</span>Nuevo TAG</button>
+        <button class="mbtn plan oculto" id="i-plan" data-ir="plan" type="button"><span class="ico">📅</span>Planificación<small id="i-plan-res"></small></button>
         <button class="mbtn sec" data-ir="historial" type="button"><span class="ico">✔</span>Mis registros</button>
         <button class="mbtn sec" data-ir="pendientes" type="button"><span class="ico">⟳</span>Pendientes <b id="i-pend"></b></button>
         <button class="mbtn sec" data-ir="cuenta" type="button"><span class="ico">⚿</span>Mi cuenta</button>
@@ -101,7 +102,7 @@
 
     <!-- Detalle del TAG -->
     <section id="v-detalle" class="vista" hidden>
-      <button class="volver" data-ir="lista" type="button">‹ Lista</button>
+      <button class="volver" id="x-volver" type="button">‹ Volver</button>
       <div class="tarjeta">
         <div class="caja tag" style="margin-bottom:10px"><span id="x-tag"></span><span id="x-crit" class="crit"></span></div>
         <p id="x-act" class="titulo-tag"></p>
@@ -120,8 +121,51 @@
         <p id="x-fotos-nota" class="nota" style="margin:0">Toca una foto para verla grande.</p>
         <div id="x-estado-fotos" class="estado"></div>
       </div>
+      <div class="tarjeta oculto" id="x-plan">
+        <h2>📅 Planificación</h2>
+        <div id="x-plan-l"></div>
+        <button type="button" class="boton peq azul" id="x-programar" style="margin-top:6px">PROGRAMAR</button>
+      </div>
       <div class="dos" id="x-acciones"><button class="boton peq azul" id="x-proceso" type="button">EN PROCESO</button><button class="boton peq" id="x-cerrar" type="button">CERRAR TAG</button></div>
       <div id="x-estado" class="estado"></div>
+    </section>
+
+    <!-- Planificación (supervisores) -->
+    <section id="v-plan" class="vista" hidden>
+      <button class="volver" data-ir="inicio" type="button">‹ Inicio</button>
+      <div class="seg" id="pl-tabs" role="tablist">
+        <button type="button" data-pltab="semana" class="activo">Semana</button>
+        <button type="button" data-pltab="dia">Día</button>
+        <button type="button" data-pltab="sin">Sin programar</button>
+      </div>
+      <div id="pl-nav" class="fila2" style="margin-bottom:10px">
+        <button type="button" class="boton secundario" id="pl-prev" style="margin:0;min-height:42px">‹</button>
+        <button type="button" class="boton secundario" id="pl-next" style="margin:0;min-height:42px">›</button>
+      </div>
+      <div id="pl-semana" class="semana"></div>
+      <h1 id="pl-titulo" style="text-align:center"></h1>
+      <div id="pl-resumen" class="resum"></div>
+      <div id="pl-cont"></div>
+      <div id="pl-estado" class="estado"></div>
+      <p id="pl-nota" class="nota"></p>
+    </section>
+
+    <!-- Programar TAG -->
+    <section id="v-programar" class="vista" hidden>
+      <button class="volver" id="pr-volver" type="button">‹ Volver</button>
+      <form id="f-programar" class="tarjeta" novalidate autocomplete="off">
+        <h1>Programar TAG</h1>
+        <div id="pr-tag" class="caja" style="margin-bottom:10px;font-size:14px"></div>
+        <div id="pr-bloques"></div>
+        <button type="button" class="mas" id="pr-mas">＋ Otro día</button>
+        <div class="campo"><label for="pr-resp">Responsable</label><select id="pr-resp"></select></div>
+        <div class="campo"><label>Equipo</label>
+          <input id="pr-buscar" type="search" placeholder="Buscar persona o empresa…" style="margin-bottom:8px">
+          <div id="pr-equipo" class="chips2"></div></div>
+        <div id="pr-hh" class="hh"></div>
+        <button class="boton" type="submit">GUARDAR PROGRAMACIÓN</button>
+        <div id="pr-estado" class="estado"></div>
+      </form>
     </section>
 
     <!-- Cerrar TAG -->

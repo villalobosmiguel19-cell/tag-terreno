@@ -11,13 +11,13 @@
 (function () {
   'use strict';
 
-  const VERSION = 'tt-v3';
+  const VERSION = 'tt-v4';
   const API = (window.TT_CONFIG || {}).API_URL || '';
   const K = { ses: 'tt_sesion', cat: 'tt_catalogo', cola: 'tt_cola', disp: 'tt_dispositivo', ult: 'tt_ultimo_usuario', hist: 'tt_historial_', bor: 'tt_borrador_nuevo', vista: 'tt_vista_lista', abiertos: 'tt_arbol_abiertos' };
   const $ = (id) => document.getElementById(id);
   const st = { sesion: null, cat: null, tag: null, sinc: false, filtro: { st: 'Pendiente', q: '', planta: '', crit: '' }, pagina: 60,
-    fotosCierre: [], fotosNuevo: [], fotosTag: [], fotosServidor: {}, vista: 'arbol', abiertos: new Set() };
-  const TIPO_TXT = { foto: 'Fotos', estado: 'En Proceso', cierre: 'Cierre', nuevo: 'Nuevo TAG' };
+    fotosCierre: [], fotosNuevo: [], fotosTag: [], fotosServidor: {}, vista: 'arbol', abiertos: new Set(), plan: { tab: 'semana', dia: '' }, pr: null };
+  const TIPO_TXT = { foto: 'Fotos', estado: 'En Proceso', cierre: 'Cierre', nuevo: 'Nuevo TAG', plan: 'Programación' };
   const EST_TXT = {
     guardado: ['Guardado en el teléfono', 'pend'], pendiente: ['Pendiente de envío', 'pend'],
     pendiente_aplicar: ['Recibido por Google · por aplicar en Plan Infra', 'pend'],
@@ -136,6 +136,7 @@
     if (vista === 'inicio') pintarInicio();
     if (vista === 'lista') pintarLista();
     if (vista === 'nuevo') abrirNuevo();
+    if (vista === 'plan') { if (!st.plan.dia) st.plan.dia = hoyIso(); pintarPlan(); }
     if (vista === 'historial') cargarHistorial();
     if (vista === 'pendientes') pintarPendientes();
     if (vista === 'cuenta') { $('u-usuario').textContent = st.sesion ? st.sesion.usuario : ''; $('u-disp').textContent = dispositivo(); }
@@ -210,6 +211,9 @@
     const h = $('i-hoja'); if (st.cat && st.cat.hoja) { h.href = st.cat.hoja; h.classList.remove('oculto'); } else h.classList.add('oculto');
     const p = misPendientes().length; $('i-pend').textContent = p ? String(p) : '';
     document.querySelectorAll('[data-modulo]').forEach((m) => { m.hidden = (st.sesion.modulos || ['tag']).indexOf(m.dataset.modulo) === -1; });
+    const ip = $('i-plan'); ip.classList.toggle('oculto', !(esSup() && planif()));
+    if (esSup() && planif()) { const hoy = franjasDia(hoyIso()); const pers = new Set(); hoy.forEach((f) => quienesDe(f).forEach((e) => pers.add(e.k || e.n)));
+      $('i-plan-res').textContent = 'Hoy: ' + hoy.length + ' trabajo' + (hoy.length === 1 ? '' : 's') + (pers.size ? ' · ' + pers.size + ' persona' + (pers.size === 1 ? '' : 's') : ''); }
   }
 
   // ── Lista de TAG ──
@@ -245,7 +249,7 @@
       $('t-lista').innerHTML = lista.slice(0, st.pagina).map(tarjetaTag).join('') || '<p class="vacio">No hay TAG con esos filtros.</p>';
       $('t-mas').classList.toggle('oculto', lista.length <= st.pagina);
     }
-    document.querySelectorAll('#t-lista [data-tag]').forEach((b) => b.addEventListener('click', () => abrirTag(b.dataset.tag, Number(b.dataset.id))));
+    document.querySelectorAll('#t-lista [data-tag]').forEach((b) => b.addEventListener('click', () => { st.volverPlan = false; abrirTag(b.dataset.tag, Number(b.dataset.id)); }));
   }
   function tarjetaTag(t) {
     const m = movilDe(t), ce = claseEstado(t.status_sp);
@@ -309,7 +313,7 @@
       fila('Clase', esc([t.clase, t.clase_m].filter(Boolean).join(' · '))) +
       fila('Responsable', esc(t.responsable)) + fila('Levantado', esc(fechaCorta(t.levantamiento))) +
       fila('Observación', esc(t.observacion)) + fila('OT SAP', esc(t.ot_sap || '—'));
-    pintarEstadoTag();
+    pintarEstadoTag(); pintarPlanTag();
     $('x-subir').classList.add('oculto'); estado('x-estado', ''); estado('x-estado-fotos', '');
     pintarFotosTag();
     ir('detalle');
@@ -458,6 +462,248 @@
       'El número queda confirmado al recibirlo Google; aparecerá en la lista cuando Plan Infra lo aplique.');
   }
 
+  // ── Planificación (solo supervisores; mismos datos del Planificador de Plan Infra) ──
+  const DIAS_C = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
+  const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+  const DIAS_L = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
+  function esSup() { return !!(st.sesion && st.sesion.rol === 'supervisor'); }
+  function planif() { return (st.cat && st.cat.planificacion) || null; }
+  function fIso(d) { return d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()); }
+  function fDate(iso) { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso); return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])); }
+  function sumarDias(iso, n) { const d = fDate(iso); d.setDate(d.getDate() + n); return fIso(d); }
+  function lunesDe(iso) { const d = fDate(iso); const w = (d.getDay() + 6) % 7; d.setDate(d.getDate() - w); return fIso(d); }
+  function minutos(hhmm) { const m = /^(\d{2}):(\d{2})/.exec(hhmm || ''); return m ? Number(m[1]) * 60 + Number(m[2]) : null; }
+  function hhmm(min) { return p2(Math.floor(min / 60)) + ':' + p2(min % 60); }
+  function diaLargo(iso) { const d = fDate(iso); return DIAS_L[d.getDay()] + ' ' + d.getDate() + ' de ' + MESES[d.getMonth()]; }
+  function nombreRecurso(k) { const r = ((planif() || {}).recursos || []).find((x) => x.k === k); return r ? r.n : k; }
+  function claveDeNombre(n) { const r = ((planif() || {}).recursos || []).find((x) => x.n.toLowerCase() === String(n || '').trim().toLowerCase()); return r ? r.k : ''; }
+  /** Quién hace una franja: su equipo o, si no tiene, el responsable de la OT (como el Planificador). */
+  function quienesDe(f) { return (f.equipo || []).length ? f.equipo : [{ k: claveDeNombre(f.responsable), n: f.responsable || 'Sin asignar' }]; }
+  function tipoRecurso(k) { const r = ((planif() || {}).recursos || []).find((x) => x.k === k); return r ? r.tipo : ''; }
+  /** Programaciones aún no aplicadas en Plan Infra: las del teléfono y las recibidas por Google. */
+  function planesPendientes() {
+    const locales = misPendientes().filter((x) => x.tipo === 'plan').map((x) => ({ tag: x.tag, datos: x.datos, local: true }));
+    const enGoogle = ((st.cat && st.cat.planes_pendientes) || []).filter((m) => !locales.some((l) => l.tag === m.tag)).map((m) => ({ tag: m.tag, datos: m.datos, local: false }));
+    return locales.concat(enGoogle);
+  }
+  /** Franjas de un día: las de Plan Infra (menos las OT con una reprogramación pendiente) + las pendientes. */
+  function franjasDia(iso) {
+    const p = planif(); if (!p) return [];
+    const pend = planesPendientes();
+    const tagsPend = new Set(pend.map((x) => x.tag));
+    const out = (p.franjas || []).filter((f) => f.inicio.slice(0, 10) === iso && !(f.tag && tagsPend.has(f.tag))).map((f) => Object.assign({}, f));
+    pend.forEach((x) => {
+      const t = tags().find((y) => y.tag === x.tag) || {};
+      (x.datos.bloques || []).filter((b) => b.fecha === iso).forEach((b) => out.push({
+        ot: t.ot, folio: '', tag: x.tag, titulo: t.actividad || '', inicio: b.fecha + 'T' + b.desde, fin: b.fecha + 'T' + b.hasta,
+        responsable: x.datos.responsable || '', criticidad: t.criticidad || '', ruta: t.ruta || '', pendiente: true,
+        equipo: (x.datos.equipo || []).map((k, i) => ({ k: k, n: (x.datos.equipo_nombres || [])[i] || nombreRecurso(k) })) }));
+    });
+    return out.sort((a, b) => a.inicio.localeCompare(b.inicio));
+  }
+  function horasFranja(f) { const a = minutos(f.inicio.slice(11)), b = f.fin ? minutos(f.fin.slice(11)) : null; return b !== null && b > a ? (b - a) / 60 : 1; }
+  function dispDia(k, iso) { const d = (((planif() || {}).disponibilidad || {})[k] || {})[iso]; return d || null; }
+  function dispTotal(iso) { let h = 0; Object.values((planif() || {}).disponibilidad || {}).forEach((x) => { if (x[iso]) h += Number(x[iso][0]) || 0; }); return h; }
+  function fmtH(h) { return (Math.round(h * 10) / 10).toString().replace('.', ','); }
+
+  function abrirPlan() {
+    if (!st.plan.dia) st.plan.dia = hoyIso();
+    pintarPlan(); ir('plan');
+  }
+  function pintarPlan() {
+    const p = planif();
+    document.querySelectorAll('#pl-tabs button').forEach((b) => b.classList.toggle('activo', b.dataset.pltab === st.plan.tab));
+    const conMsg = st.plan.msg && Date.now() < (st.plan.msgHasta || 0);
+    estado('pl-estado', conMsg ? 'ok' : '', conMsg ? st.plan.msg : '', conMsg ? st.plan.msgDet || '' : '');
+    if (!p) { $('pl-cont').innerHTML = '<p class="vacio">Sin datos de planificación. Vuelve al inicio y toca «Actualizar datos» con conexión.</p>'; return; }
+    const tab = st.plan.tab;
+    $('pl-nav').hidden = tab === 'sin'; $('pl-semana').hidden = tab !== 'semana';
+    $('pl-titulo').hidden = tab !== 'dia'; $('pl-resumen').hidden = tab === 'sin';
+    if (tab === 'semana') pintarSemana();
+    else if (tab === 'dia') pintarDia();
+    else pintarSinProgramar();
+    $('pl-nota').textContent = 'Planificación de Plan Infra al ' + String((st.cat || {}).publicado || '').replace('T', ' ') + '. Lo programado aquí queda «por aplicar» hasta que se aplique en Plan Infra.';
+  }
+  function tarjetaFranja(f) {
+    const crit = (f.criticidad || '').toLowerCase();
+    const eq = (f.equipo || []).map((e) => '<span class="' + (tipoRecurso(e.k) === 'Externo' ? 'ext' : '') + '">' + esc(e.n) + '</span>').join('') ||
+      (f.responsable ? '<span class="res">' + esc(f.responsable) + '</span>' : '<span class="ext">Sin equipo</span>');
+    return '<button type="button" class="blq ' + crit + (f.pendiente ? ' pend' : '') + '" data-tag="' + esc(f.tag) + '">' +
+      '<span class="h"><span>' + esc(f.inicio.slice(11, 16) + (f.fin ? ' – ' + f.fin.slice(11, 16) : '')) + '</span>' +
+      (f.pendiente ? '<span class="est" style="background:#FFF4D6;color:#8A5A00">⏳ por aplicar</span>' : (f.criticidad ? '<span class="crit ' + crit + '">' + esc(f.criticidad) + '</span>' : '')) + '</span>' +
+      '<span class="t">' + esc(f.tag || f.folio) + '</span><span class="a">' + esc(f.titulo) + '</span>' +
+      '<span class="s">' + esc(rutaNombres(f.ruta)) + (f.estado ? ' · ' + esc(f.estado) : '') + '</span>' +
+      '<span class="eq">' + eq + '</span></button>';
+  }
+  function rutaNombres(ruta) {
+    if (!st.nombresArbol) rutaTexto({ ruta: '' });
+    return String(ruta || '').split('>').map((k) => st.nombresArbol[k] || '').filter(Boolean).join(' › ');
+  }
+  function enlazarFranjas() {
+    document.querySelectorAll('#pl-cont [data-tag]').forEach((b) => b.addEventListener('click', () => {
+      const t = tags().find((x) => x.tag === b.dataset.tag);
+      if (t) { st.volverPlan = true; abrirTag(t.tag, t.id); }
+    }));
+  }
+  function pintarSemana() {
+    const ini = lunesDe(st.plan.dia), hoy = hoyIso();
+    $('pl-semana').innerHTML = [0, 1, 2, 3, 4, 5, 6].map((i) => {
+      const iso = sumarDias(ini, i), d = fDate(iso), n = franjasDia(iso).length;
+      return '<button type="button" class="dia' + (iso === st.plan.dia ? ' on' : '') + (iso === hoy ? ' hoy' : '') + '" data-dia="' + iso + '">' +
+        DIAS_C[d.getDay()] + '<b>' + d.getDate() + '</b><i>' + n + '</i></button>';
+    }).join('');
+    document.querySelectorAll('#pl-semana [data-dia]').forEach((b) => b.addEventListener('click', () => { st.plan.dia = b.dataset.dia; pintarPlan(); }));
+    const lista = franjasDia(st.plan.dia);
+    const hh = lista.reduce((s, f) => s + horasFranja(f) * Math.max(1, (f.equipo || []).length), 0), disp = dispTotal(st.plan.dia);
+    const d = fDate(st.plan.dia);
+    $('pl-resumen').innerHTML = '<span>' + DIAS_C[d.getDay()] + ' ' + d.getDate() + ' · <b>' + lista.length + ' trabajo' + (lista.length === 1 ? '' : 's') + '</b></span><span>HH <b>' + fmtH(hh) + ' / ' + fmtH(disp) + '</b> disponibles</span>';
+    $('pl-cont').innerHTML = (lista.map(tarjetaFranja).join('') || '<p class="vacio">Nada programado este día.</p>') +
+      '<button type="button" class="boton peq" id="pl-programar" style="margin-top:6px">＋ PROGRAMAR UN TAG</button>';
+    $('pl-programar').addEventListener('click', () => { st.plan.tab = 'sin'; pintarPlan(); });
+    enlazarFranjas();
+  }
+  function pintarDia() {
+    const iso = st.plan.dia, lista = franjasDia(iso);
+    $('pl-titulo').textContent = diaLargo(iso);
+    const filas = {};      // persona → {k, bars}
+    lista.forEach((f) => {
+      const quienes = quienesDe(f);
+      quienes.forEach((q) => { (filas[q.n] = filas[q.n] || { k: q.k, n: q.n, bars: [] }).bars.push(f); });
+    });
+    Object.entries((planif() || {}).disponibilidad || {}).forEach(([k, v]) => { if (v[iso] && v[iso][0] > 0) { const n = nombreRecurso(k); filas[n] = filas[n] || { k: k, n: n, bars: [] }; filas[n].k = filas[n].k || k; } });
+    let a = 7 * 60, b = 19 * 60;
+    lista.forEach((f) => { a = Math.min(a, minutos(f.inicio.slice(11))); if (f.fin) b = Math.max(b, minutos(f.fin.slice(11))); });
+    a = Math.floor(a / 60) * 60; b = Math.ceil(b / 60) * 60; const span = b - a;
+    const pos = (m1, m2) => 'left:' + Math.max(0, 100 * (m1 - a) / span) + '%;width:' + Math.max(3, 100 * (Math.min(m2, b) - Math.max(m1, a)) / span) + '%';
+    const ordenadas = Object.values(filas).sort((x, y) => y.bars.length - x.bars.length || x.n.localeCompare(y.n));
+    const hhTot = lista.reduce((s, f) => s + horasFranja(f) * Math.max(1, (f.equipo || []).length), 0);
+    $('pl-resumen').innerHTML = '<span><b>' + lista.length + '</b> trabajos · <b>' + ordenadas.filter((f) => f.bars.length).length + '</b> personas</span><span>HH <b>' + fmtH(hhTot) + ' / ' + fmtH(dispTotal(iso)) + '</b></span>';
+    const marcas = []; for (let m = a; m <= b; m += 120) marcas.push('<span>' + p2(m / 60 | 0) + '</span>');
+    $('pl-cont').innerHTML = !ordenadas.length ? '<p class="vacio">Nada programado ni disponibilidad cargada para este día.</p>' :
+      '<div class="horas"><span></span><div>' + marcas.join('') + '</div></div>' + ordenadas.map((f) => {
+        const d = f.k ? dispDia(f.k, iso) : null;
+        const h = f.bars.reduce((s, x) => s + horasFranja(x), 0);
+        const sombra = d && d[1] && d[2] ? '<div class="disp" style="' + pos(minutos(d[1]), minutos(d[2])) + '"></div>' : '';
+        return '<div class="fila-p"><div class="n">' + esc(f.n) + '<small>' + fmtH(h) + (d ? ' / ' + fmtH(d[0]) : '') + ' h</small></div><div class="pista">' + sombra +
+          f.bars.map((x) => { const i = minutos(x.inicio.slice(11)), e = x.fin ? minutos(x.fin.slice(11)) : i + 60;
+            return '<button type="button" class="bar ' + (x.criticidad || '').toLowerCase() + (x.pendiente ? ' pend' : '') + '" style="' + pos(i, e) + '" data-tag="' + esc(x.tag) + '">' + esc(x.tag || x.folio) + '</button>'; }).join('') +
+          '</div></div>';
+      }).join('') + '<div class="ley"><span><i style="background:rgba(30,142,62,.3)"></i>disponible</span><span><i style="background:#B3261E"></i>crítica</span><span><i style="background:#C26A00"></i>mayor</span><span><i style="background:#5B6878"></i>menor</span><span><i style="background:#fff;outline:2px dashed #8A5A00"></i>por aplicar</span></div>';
+    enlazarFranjas();
+  }
+  function pintarSinProgramar() {
+    const p = planif(), con = new Set((p.ots_con_plan || []).map(Number)), pend = new Set(planesPendientes().map((x) => x.tag));
+    const lista = tags().filter((t) => t.ot && !con.has(Number(t.ot)) && !pend.has(t.tag))
+      .sort((x, y) => ((ORDEN_CRIT[x.criticidad] ?? 3) - (ORDEN_CRIT[y.criticidad] ?? 3)) || String(y.levantamiento).localeCompare(String(x.levantamiento)));
+    const sinOt = tags().filter((t) => !t.ot).length;
+    $('pl-cont').innerHTML = '<p class="total">' + lista.length + ' TAG con OT y sin programar · más críticos primero' + (sinOt ? ' · ' + sinOt + ' TAG sin OT (créala en Plan Infra)' : '') + '</p>' +
+      (lista.slice(0, 80).map((t) => tarjetaTag(t).replace('<button type="button" class="tg', '<button type="button" data-prog="1" class="tg')).join('') || '<p class="vacio">Todos los TAG con OT están programados.</p>');
+    document.querySelectorAll('#pl-cont [data-tag]').forEach((b) => b.addEventListener('click', () => {
+      const t = tags().find((x) => x.tag === b.dataset.tag); if (t) { st.prVolver = 'plan'; abrirProgramar(t); }
+    }));
+  }
+
+  // ── Programar un TAG ──
+  function abrirProgramar(t) {
+    if (!t.ot) { estado('x-estado', 'error', 'Este TAG no tiene OT en Plan Infra.', 'Créala en Plan Infra para poder programarlo.'); return; }
+    st.pr = { t: t, bloques: [], equipo: [], resp: '' };
+    const p = planif() || {}, hoy = hoyIso();
+    const actuales = (p.franjas || []).filter((f) => Number(f.ot) === Number(t.ot));
+    const pend = planesPendientes().find((x) => x.tag === t.tag);
+    if (pend) {
+      st.pr.bloques = (pend.datos.bloques || []).map((b) => Object.assign({}, b)); st.pr.equipo = (pend.datos.equipo || []).slice(); st.pr.resp = pend.datos.responsable || '';
+    } else if (actuales.length) {
+      st.pr.bloques = actuales.map((f) => ({ fecha: f.inicio.slice(0, 10), desde: f.inicio.slice(11, 16), hasta: (f.fin || f.inicio).slice(11, 16) }));
+      st.pr.equipo = (actuales[0].equipo || []).map((e) => e.k); st.pr.resp = actuales[0].responsable || '';
+    } else st.pr.bloques = [{ fecha: sumarDias(hoy, 1), desde: '08:00', hasta: '10:00' }];
+    $('pr-tag').innerHTML = '<b>' + esc(t.tag) + '</b> · ' + esc(t.actividad) + '<span class="ayuda">' + esc(rutaNombres(t.ruta) || [t.ubicacion, t.sub_ubicacion].filter(Boolean).join(' › ')) +
+      (actuales.length ? ' · reemplaza ' + actuales.length + ' franja(s) actual(es)' : '') + '</span>';
+    const nombres = [...new Set([st.pr.resp].concat((p.recursos || []).map((r) => r.n)).filter(Boolean))];
+    $('pr-resp').innerHTML = '<option value="">— Primero del equipo —</option>' + nombres.map((n) => '<option' + (n === st.pr.resp ? ' selected' : '') + '>' + esc(n) + '</option>').join('');
+    $('pr-buscar').value = '';
+    estado('pr-estado', '');
+    pintarBloques(); pintarEquipo();
+    ir('programar');
+  }
+  function pintarBloques() {
+    $('pr-bloques').innerHTML = st.pr.bloques.map((b, i) => '<div class="bloque">' + (st.pr.bloques.length > 1 ? '<button type="button" class="quitar" data-q="' + i + '">✕</button>' : '') +
+      '<div class="fila3"><div class="campo"><label>Día</label><input type="date" data-b="' + i + '" data-c="fecha" value="' + esc(b.fecha) + '"></div>' +
+      '<div class="campo"><label>Desde</label><input type="time" step="900" data-b="' + i + '" data-c="desde" value="' + esc(b.desde) + '"></div>' +
+      '<div class="campo"><label>Hasta</label><input type="time" step="900" data-b="' + i + '" data-c="hasta" value="' + esc(b.hasta) + '"></div></div></div>').join('');
+    document.querySelectorAll('#pr-bloques [data-b]').forEach((inp) => inp.addEventListener('change', () => { st.pr.bloques[Number(inp.dataset.b)][inp.dataset.c] = inp.value; pintarEquipo(); }));
+    document.querySelectorAll('#pr-bloques [data-q]').forEach((b) => b.addEventListener('click', () => { st.pr.bloques.splice(Number(b.dataset.q), 1); pintarBloques(); pintarEquipo(); }));
+  }
+  /** Choques: otras OT de ese recurso el mismo día con horario que se cruza. */
+  function choquesDe(k) {
+    const out = [];
+    st.pr.bloques.forEach((b) => {
+      const a1 = minutos(b.desde), b1 = minutos(b.hasta); if (a1 === null || b1 === null) return;
+      franjasDia(b.fecha).forEach((f) => {
+        if (Number(f.ot) === Number(st.pr.t.ot) || !quienesDe(f).some((e) => e.k === k)) return;
+        const a2 = minutos(f.inicio.slice(11)), b2 = f.fin ? minutos(f.fin.slice(11)) : a2 + 60;
+        if (a1 < b2 && a2 < b1) out.push(fechaCorta(b.fecha).slice(0, 5) + ' ' + hhmm(a2) + '–' + hhmm(b2));
+      });
+    });
+    return out;
+  }
+  function pintarEquipo() {
+    const q = $('pr-buscar').value.trim().toLowerCase(), recursos = (planif() || {}).recursos || [];
+    const lista = recursos.filter((r) => st.pr.equipo.includes(r.k) || !q || r.n.toLowerCase().includes(q))
+      .sort((x, y) => (st.pr.equipo.includes(y.k) - st.pr.equipo.includes(x.k)) || (x.tipo === y.tipo ? x.n.localeCompare(y.n) : x.tipo === 'Interno' ? -1 : 1));
+    $('pr-equipo').innerHTML = lista.map((r) => {
+      const ch = choquesDe(r.k), on = st.pr.equipo.includes(r.k);
+      const d = st.pr.bloques.length ? dispDia(r.k, st.pr.bloques[0].fecha) : null;
+      const info = ch.length ? 'ocupado ' + ch[0].split(' ')[1] : (r.tipo === 'Externo' ? 'externo' : d ? (d[0] > 0 ? 'libre ' + fmtH(d[0]) + ' h' : 'sin jornada') : 'libre');
+      return '<button type="button" class="' + (on ? 'on ' : '') + (ch.length || (d && d[0] <= 0) ? 'ocup' : '') + '" data-k="' + esc(r.k) + '">' + esc(r.n) + '<small>' + esc(info) + '</small></button>';
+    }).join('') || '<p class="nota">No hay recursos con ese nombre.</p>';
+    document.querySelectorAll('#pr-equipo [data-k]').forEach((b) => b.addEventListener('click', () => {
+      const k = b.dataset.k, i = st.pr.equipo.indexOf(k);
+      if (i === -1) st.pr.equipo.push(k); else st.pr.equipo.splice(i, 1);
+      pintarEquipo();
+    }));
+    const horas = st.pr.bloques.reduce((s, b) => { const a1 = minutos(b.desde), b1 = minutos(b.hasta); return s + (a1 !== null && b1 > a1 ? (b1 - a1) / 60 : 0); }, 0);
+    const n = Math.max(1, st.pr.equipo.length), choques = st.pr.equipo.filter((k) => choquesDe(k).length);
+    const hh = $('pr-hh');
+    hh.classList.toggle('alerta', choques.length > 0);
+    hh.textContent = fmtH(horas) + ' h planificadas × ' + n + ' persona' + (n === 1 ? '' : 's') + ' = ' + fmtH(horas * n) + ' HH · ' +
+      (choques.length ? 'choque de horario: ' + choques.map(nombreRecurso).join(', ') : 'sin choques de horario');
+  }
+  function enviarProgramacion(ev) {
+    ev.preventDefault();
+    const bl = st.pr.bloques.filter((b) => b.fecha || b.desde || b.hasta);
+    if (!bl.length) { estado('pr-estado', 'error', 'Agrega al menos un día.'); return; }
+    for (const b of bl) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(b.fecha) || minutos(b.desde) === null || minutos(b.hasta) === null) { estado('pr-estado', 'error', 'Completa día, desde y hasta en cada bloque.'); return; }
+      if (minutos(b.hasta) <= minutos(b.desde)) { estado('pr-estado', 'error', 'El ' + fechaCorta(b.fecha) + ' la hora «hasta» debe ser posterior a «desde».'); return; }
+    }
+    const resp = $('pr-resp').value || (st.pr.equipo.length ? nombreRecurso(st.pr.equipo[0]) : '');
+    const t = st.pr.t;
+    encolar('plan', t, { bloques: bl.sort((x, y) => (x.fecha + x.desde).localeCompare(y.fecha + y.desde)), responsable: resp,
+      equipo: st.pr.equipo.slice(), equipo_nombres: st.pr.equipo.map(nombreRecurso) }, []);
+    st.plan.dia = bl[0].fecha; st.plan.tab = 'semana';
+    st.plan.msg = 'Programación guardada ✔'; st.plan.msgHasta = Date.now() + 15000;
+    st.plan.msgDet = 'TAG ' + t.tag + ': ' + (navigator.onLine ? 'se está enviando' : 'se enviará al volver la señal') + '. Queda en el Planificador cuando se aplique en Plan Infra.';
+    abrirPlan();
+  }
+  function pintarPlanTag() {
+    const t = st.tag, caja = $('x-plan'); if (!caja) return;
+    if (!esSup() || !planif()) { caja.classList.add('oculto'); return; }
+    caja.classList.remove('oculto');
+    if (!t.ot) { $('x-plan-l').innerHTML = '<p class="nota" style="margin:0">Este TAG no tiene OT en Plan Infra: créala allá para poder programarlo.</p>'; $('x-programar').hidden = true; return; }
+    const pend = planesPendientes().find((x) => x.tag === t.tag);
+    const fr = pend ? (pend.datos.bloques || []).map((b) => ({ inicio: b.fecha + 'T' + b.desde, fin: b.fecha + 'T' + b.hasta, pendiente: true,
+      equipo: (pend.datos.equipo || []).map((k, i) => ({ k: k, n: (pend.datos.equipo_nombres || [])[i] || nombreRecurso(k) })), responsable: pend.datos.responsable }))
+      : (planif().franjas || []).filter((f) => Number(f.ot) === Number(t.ot));
+    const programada = pend || fr.length || (planif().ots_con_plan || []).map(Number).includes(Number(t.ot));
+    $('x-plan-l').innerHTML = fr.map((f) => { const d = fDate(f.inicio.slice(0, 10));
+      return '<div class="blq' + (f.pendiente ? ' pend' : '') + '" style="cursor:default"><span class="h"><span>' + DIAS_C[d.getDay()] + ' ' + d.getDate() + ' · ' + f.inicio.slice(11, 16) + (f.fin ? ' – ' + f.fin.slice(11, 16) : '') + '</span>' +
+        (f.pendiente ? '<span class="est" style="background:#FFF4D6;color:#8A5A00">⏳ por aplicar</span>' : '') + '</span><span class="eq">' +
+        ((f.equipo || []).map((e) => '<span>' + esc(e.n) + '</span>').join('') || (f.responsable ? '<span class="res">' + esc(f.responsable) + '</span>' : '')) + '</span></div>'; }).join('') ||
+      '<p class="nota" style="margin:0">' + (programada ? 'Programada fuera de las próximas semanas (ver en Plan Infra).' : 'Sin programar.') + '</p>';
+    $('x-programar').hidden = false;
+    $('x-programar').textContent = fr.length || programada ? 'REPROGRAMAR' : 'PROGRAMAR';
+  }
+
   // ── Cola local y sincronización ──
   function misPendientes() { return st.sesion ? leer(K.cola, []).filter((x) => x.uid === st.sesion.usuario) : []; }
   function actualizarItem(id, cambios) {
@@ -500,8 +746,9 @@
       if (!$('v-detalle').hidden && st.tag) {
         st.tag = tags().find((x) => x.tag === st.tag.tag && x.id === st.tag.id) || st.tag;
         if (enviados) cargarFotosServidor(st.tag.tag);
-        pintarEstadoTag(); pintarFotosTag();
+        pintarEstadoTag(); pintarFotosTag(); pintarPlanTag();
       }
+      if (!$('v-plan').hidden) pintarPlan();
     }
   }
   function pintarSync() {
@@ -581,6 +828,17 @@
     st.vista = leer(K.vista, 'arbol') === 'lista' ? 'lista' : 'arbol'; st.abiertos = new Set(leer(K.abiertos, []));
     document.querySelectorAll('#t-vista button').forEach((b) => b.addEventListener('click', () => { st.vista = b.dataset.vista; guardar(K.vista, st.vista); pintarLista(); }));
     $('x-proceso').addEventListener('click', marcarProceso);
+    $('x-volver').addEventListener('click', () => ir(st.volverPlan ? 'plan' : 'lista'));
+    $('x-programar').addEventListener('click', () => { st.prVolver = 'detalle'; abrirProgramar(st.tag); });
+    $('pr-volver').addEventListener('click', () => ir(st.prVolver === 'plan' ? 'plan' : 'detalle'));
+    $('f-programar').addEventListener('submit', enviarProgramacion);
+    $('pr-buscar').addEventListener('input', pintarEquipo);
+    $('pr-resp').addEventListener('change', () => { st.pr.resp = $('pr-resp').value; });
+    $('pr-mas').addEventListener('click', () => { const u = st.pr.bloques[st.pr.bloques.length - 1] || { fecha: hoyIso(), desde: '08:00', hasta: '10:00' };
+      if (st.pr.bloques.length < 10) st.pr.bloques.push({ fecha: sumarDias(u.fecha || hoyIso(), 1), desde: u.desde, hasta: u.hasta }); pintarBloques(); pintarEquipo(); });
+    document.querySelectorAll('#pl-tabs button').forEach((b) => b.addEventListener('click', () => { st.plan.tab = b.dataset.pltab; pintarPlan(); }));
+    $('pl-prev').addEventListener('click', () => { st.plan.dia = sumarDias(st.plan.dia, st.plan.tab === 'dia' ? -1 : -7); pintarPlan(); });
+    $('pl-next').addEventListener('click', () => { st.plan.dia = sumarDias(st.plan.dia, st.plan.tab === 'dia' ? 1 : 7); pintarPlan(); });
     $('x-cerrar').addEventListener('click', abrirCierre);
     $('x-enviar-fotos').addEventListener('click', subirFotosTag);
     $('x-cancelar').addEventListener('click', () => { st.fotosTag.forEach((f) => fotoBorrar(f.foto_id)); st.fotosTag = []; pintarNuevasFotos(); });
