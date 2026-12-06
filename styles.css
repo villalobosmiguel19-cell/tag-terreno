@@ -233,4 +233,18 @@ input:disabled { background: var(--azul-claro); color: var(--texto-2); }
 .chips2 button.ocup small { color: var(--rojo); }
 .chips2 button.on.ocup small { color: #FFB4AE; }
 .hh { background: var(--azul-claro); border-radius: 10px; padding: 8px 10px; font-size: 13px; color: var(--azul); font-weight: 700; margin: 4px 0 10px; }
+.est-ot { font-size: 11px; font-weight: 800; padding: 2px 8px; border-radius: 999px; color: #fff; white-space: nowrap; }
+.ch b { font-size: 11px; opacity: .8; }
+.opciones { display: grid; gap: 8px; margin-bottom: 12px; }
+.opciones label { display: flex; gap: 10px; align-items: center; border: 2px solid var(--borde); border-radius: 10px; padding: 10px 12px; font-weight: 700; cursor: pointer; background: #fff; }
+.opciones label small { display: block; font-weight: 600; color: var(--texto-2); font-size: 12px; }
+.opciones input { width: 22px; height: 22px; min-height: 0; flex: none; -webkit-appearance: radio; appearance: auto; }
+.opciones label.sig { border-color: var(--verde); }
+.opciones h3 { margin: 6px 0 0; font-size: 13px; color: var(--texto-2); }
+.fotos-add { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 4px 0 8px; }
+.fotos-add div { border: 2px dashed var(--azul); border-radius: 10px; padding: 6px; text-align: center; background: #fff; }
+.fotos-add div.desp { border-color: var(--verde); }
+.fotos-add b { display: block; font-size: 13px; color: var(--azul); margin-bottom: 4px; }
+.fotos-add div.desp b { color: var(--verde-osc); }
+.fotos-add button { font: inherit; font-size: 13px; font-weight: 700; border: 0; background: var(--azul-claro); color: var(--azul); border-radius: 8px; padding: 8px 6px; width: 48%; cursor: pointer; }
 .hh.alerta { background: var(--rojo-claro); color: var(--rojo); }

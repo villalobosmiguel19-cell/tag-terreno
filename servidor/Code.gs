@@ -22,15 +22,17 @@ const ENC_ARB = ['Clave', 'Padre', 'Nombre', 'Nivel'];   // árbol de Ubicacione
 const ENC_USU = ['UID', 'Usuario', 'Nombre', 'Rol', 'Activo', 'Módulos', 'Clave inicial emitida'];
 // Campos de un TAG (mismo nombre que en la bandeja de levantamientos de Plan Infra)
 const CAMPOS_TAG = ['id', 'sp_id', 'tag', 'actividad', 'observacion', 'planta', 'zona', 'ubicacion', 'sub_ubicacion',
-  'criticidad', 'clase', 'clase_m', 'status_sp', 'levantamiento', 'responsable', 'ot_sap', 'colaborador', 'ot', 'ruta'];
+  'criticidad', 'clase', 'clase_m', 'status_sp', 'levantamiento', 'responsable', 'ot_sap', 'colaborador', 'ot', 'ruta',
+  'folio', 'estado_ot', 'estado_cod', 'estado_color', 'pestana', 'flujo', 'orden', 'transiciones'];
+const NUM_TAG = ['id', 'sp_id', 'ot', 'orden'];   // columnas numéricas (id negativo = OT sin levantamiento)
 const ENC_TAGS = ['ID Plan Infra', 'ID SharePoint', 'Tag', 'Actividad', 'Observación', 'Planta', 'Zona', 'Ubicación',
   'Sub ubicación', 'Criticidad', 'Clase', 'Clase M', 'Status', 'Levantamiento', 'Responsable', 'OT SAP', 'Colaborador', 'OT Plan Infra',
-  'Ruta ubicación'];
+  'Ruta ubicación', 'Folio OT', 'Estado OT', 'Código estado', 'Color estado', 'Pestaña', 'Flujo', 'Orden', 'Transiciones'];
 const ENC_MOV = ['ID origen', 'Recepción', 'Recibido (servidor)', 'Fecha teléfono', 'Usuario', 'Nombre', 'Tipo',
   'ID Plan Infra', 'Tag', 'Actividad', 'Datos', 'Fotos', 'Estado', 'Mensaje Plan Infra', 'Aplicado en', 'Actualizado', 'Dispositivo'];
 const ENC_FOT = ['ID foto', 'ID origen', 'Tag', 'Momento', 'Archivo Drive', 'Nombre', 'Bytes', 'Subida', 'Usuario', 'Miniatura'];
 const M = {}; ENC_MOV.forEach(function (n, i) { M[n] = i; });   // índice (0-based) por encabezado
-const TIPOS = ['foto', 'estado', 'cierre', 'nuevo', 'plan'];
+const TIPOS = ['foto', 'estado', 'cierre', 'nuevo', 'plan', 'estado_ot'];
 const H_PLAN = 'Planificacion';   // JSON de la planificación publicada por Plan Infra (en trozos de 40.000 caracteres)
 const RE_RECURSO = /^(usuario|contratista):\d+$|^planner:(interno|externo):\d+$/;
 const ESTADOS = { PEND: 'pendiente_aplicar', APL: 'aplicado', REC: 'rechazado' };
@@ -119,6 +121,11 @@ function despachar_(p) {
     // Plan Infra (clave propia)
     case 'publicarTags': return publicarTags_(p);
     case 'publicarUsuarios': return publicarUsuarios_(p);
+    case 'syncPedido': validarClavePlanInfra_(p.clave); return { ok: true, pedido: prop_('SYNC_PEDIDO') || '', atendido: prop_('SYNC_ATENDIDO') || '' };
+    case 'syncAtendido':
+      validarClavePlanInfra_(p.clave);
+      PropertiesService.getScriptProperties().setProperty('SYNC_ATENDIDO', texto_(p.pedido, 25));
+      return { ok: true };
     case 'pendientes': return pendientes_(p);
     case 'descargarFoto': validarClavePlanInfra_(p.clave); return { ok: true, foto: fotoCompleta_(p.foto_id) };
     case 'confirmar': return confirmar_(p);
@@ -129,6 +136,11 @@ function despachar_(p) {
     case 'definirCodigo': return definirCodigo_(s, p);
     case 'cambiarCodigo': return cambiarCodigo_(s, p);
     case 'catalogo': return { ok: true, catalogo: catalogo_(s) };
+    case 'pedirSync': {     // cualquier usuario: Plan Infra lo atiende en su revisión rápida (cada 30 s)
+      const ahora = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "yyyy-MM-dd'T'HH:mm:ss");
+      PropertiesService.getScriptProperties().setProperties({ SYNC_PEDIDO: ahora, SYNC_POR: texto_(s.nombre, 120) });
+      return { ok: true, pedido: ahora };
+    }
     case 'subirFoto': return subirFoto_(s, p);
     case 'registrar': return registrar_(s, p);
     case 'fotosTag': return { ok: true, fotos: fotosTag_(p.tag) };
@@ -311,7 +323,8 @@ function publicarTags_(p) {
   if (!Array.isArray(p.tags) || typeof p.listas !== 'object' || !p.listas) throw falla_('Datos incompletos.');
   const filas = p.tags.map(function (t) {
     return CAMPOS_TAG.map(function (k) {
-      if (k === 'id' || k === 'sp_id' || k === 'ot') return t[k] ? String(Number(t[k])) : '';
+      if (NUM_TAG.indexOf(k) !== -1) return t[k] ? String(Number(t[k])) : '';
+      if (k === 'transiciones') return txt_(String(t[k] || '[]').slice(0, 4000));
       return txt_(texto_(t[k], k === 'observacion' ? 600 : 255));
     });
   });
@@ -352,7 +365,7 @@ function tagsPublicados_() {
   for (let i = 1; i < v.length; i++) {
     if (!v[i][2] && !v[i][0]) continue;
     const t = {};
-    CAMPOS_TAG.forEach(function (k, j) { t[k] = k === 'id' || k === 'sp_id' || k === 'ot' ? (Number(v[i][j]) || null) : String(v[i][j] == null ? '' : v[i][j]); });
+    CAMPOS_TAG.forEach(function (k, j) { t[k] = NUM_TAG.indexOf(k) !== -1 ? (Number(v[i][j]) || null) : String(v[i][j] == null ? '' : v[i][j]); });
     if (t.levantamiento && v[i][13] instanceof Date) t.levantamiento = Utilities.formatDate(v[i][13], Session.getScriptTimeZone(), 'yyyy-MM-dd');
     out.push(t);
   }
@@ -385,13 +398,17 @@ function catalogo_(s) {
     const tipo = String(f[M['Tipo']]);
     if (tipo === 'nuevo') { nuevos.push(movimiento_(f)); continue; }
     if (tipo === 'plan') { planesPend.push(movimiento_(f)); continue; }
-    if (tipo === 'cierre' || tipo === 'estado') pend[tag] = { tipo: tipo, nombre: String(f[M['Nombre']]), fecha: legible_(f[M['Recibido (servidor)']]) };
+    if (tipo === 'cierre' || tipo === 'estado' || tipo === 'estado_ot') {
+      let dd = {}; try { dd = JSON.parse(String(f[M['Datos']] || '{}')); } catch (e) { dd = {}; }
+      pend[tag] = { tipo: tipo, nombre: String(f[M['Nombre']]), fecha: legible_(f[M['Recibido (servidor)']]), a_nombre: dd.a_nombre || '' };
+    }
   }
   const fotos = conteoFotos_();
   tags.forEach(function (t) { t.fotos = fotos[t.tag] || 0; if (pend[t.tag]) t.movil = pend[t.tag]; });
   const sup = s.rol === 'supervisor';
   return { publicado: prop_('PUBLICADO') || '', tags: tags, listas: lis, nuevos: nuevos, arbol: arbol_(),
     planificacion: sup ? planificacion_() : null, planes_pendientes: sup ? planesPend : [],
+    sync: { pedido: prop_('SYNC_PEDIDO') || '', atendido: prop_('SYNC_ATENDIDO') || '', por: prop_('SYNC_POR') || '' },
     hoja: s.rol === 'supervisor' ? (prop_('HOJA_URL') || '') : '', usuario: s.u, nombre: s.nombre, rol: s.rol };
 }
 
@@ -514,6 +531,16 @@ function registrar_(s, p) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(String(d.fecha || ''))) throw falla_('Fecha de cierre inválida.');
     datos = { fecha: String(d.fecha), comentario: comentario, colaborador: texto_(d.colaborador, 20),
       ot_sap: String(d.ot_sap || '').replace(/\D/g, '').slice(0, 12) };
+  } else if (tipo === 'estado_ot') {
+    if (s.rol !== 'supervisor') throw falla_('Solo un supervisor puede cambiar el estado de una OT.', 'PERMISO');
+    const t = tagsPublicados_().filter(function (x) { return x.tag === tag && x.id === idPI; })[0];
+    if (!t || !t.ot) throw falla_('Este TAG no tiene OT en Plan Infra.');
+    let trans = []; try { trans = JSON.parse(t.transiciones || '[]'); } catch (e) { trans = []; }
+    const destino = trans.filter(function (x) { return x.c === String(d.a || ''); })[0];
+    if (!destino) throw falla_('Ese cambio de estado no está permitido para la OT (actualiza los datos).');
+    const comentario = texto_(d.comentario, 500);
+    if (destino.com && !comentario) throw falla_('Este cambio de estado requiere un comentario.');
+    datos = { ot: t.ot, de: t.estado_cod, de_nombre: t.estado_ot, a: destino.c, a_nombre: destino.n, comentario: comentario };
   } else if (tipo === 'plan') {
     if (s.rol !== 'supervisor') throw falla_('Solo un supervisor puede programar.', 'PERMISO');
     const bloques = (Array.isArray(d.bloques) ? d.bloques : []).map(function (b) {

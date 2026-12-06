@@ -11,13 +11,13 @@
 (function () {
   'use strict';
 
-  const VERSION = 'tt-v4';
+  const VERSION = 'tt-v5';
   const API = (window.TT_CONFIG || {}).API_URL || '';
   const K = { ses: 'tt_sesion', cat: 'tt_catalogo', cola: 'tt_cola', disp: 'tt_dispositivo', ult: 'tt_ultimo_usuario', hist: 'tt_historial_', bor: 'tt_borrador_nuevo', vista: 'tt_vista_lista', abiertos: 'tt_arbol_abiertos' };
   const $ = (id) => document.getElementById(id);
-  const st = { sesion: null, cat: null, tag: null, sinc: false, filtro: { st: 'Pendiente', q: '', planta: '', crit: '' }, pagina: 60,
+  const st = { sesion: null, cat: null, tag: null, sinc: false, filtro: { st: 'ot', q: '', estado: '', crit: '' }, pagina: 60,
     fotosCierre: [], fotosNuevo: [], fotosTag: [], fotosServidor: {}, vista: 'arbol', abiertos: new Set(), plan: { tab: 'semana', dia: '' }, pr: null };
-  const TIPO_TXT = { foto: 'Fotos', estado: 'En Proceso', cierre: 'Cierre', nuevo: 'Nuevo TAG', plan: 'Programación' };
+  const TIPO_TXT = { foto: 'Fotos', estado: 'En Proceso', cierre: 'Cierre', nuevo: 'Nuevo TAG', plan: 'Programación', estado_ot: 'Cambio de estado' };
   const EST_TXT = {
     guardado: ['Guardado en el teléfono', 'pend'], pendiente: ['Pendiente de envío', 'pend'],
     pendiente_aplicar: ['Recibido por Google · por aplicar en Plan Infra', 'pend'],
@@ -202,10 +202,10 @@
     if (!st.sesion) return;
     $('i-nombre').textContent = st.sesion.nombre;
     $('i-rol').textContent = st.sesion.rol === 'supervisor' ? 'SUPERVISOR' : 'TÉCNICO';
-    const n = (s) => tags().filter((t) => t.status_sp === s).length;
-    $('i-n-pend').textContent = st.cat ? n('Pendiente') : '–';
-    $('i-n-proc').textContent = st.cat ? n('En Proceso') : '–';
-    $('i-n-prog').textContent = st.cat ? n('Programada') : '–';
+    const n = (s) => tags().filter((t) => (t.pestana || 'sin') === s).length;
+    $('i-n-pend').textContent = st.cat ? n('ot') : '–';
+    $('i-n-proc').textContent = st.cat ? n('ee') : '–';
+    $('i-n-prog').textContent = st.cat ? n('sin') : '–';
     $('i-datos').textContent = st.cat ? 'Datos de Plan Infra al ' + String(st.cat.publicado || '—').replace('T', ' ') + ' · ' + tags().length + ' TAG abiertos'
       : 'Sin datos todavía. Toca «Actualizar datos» con conexión.';
     const h = $('i-hoja'); if (st.cat && st.cat.hoja) { h.href = st.cat.hoja; h.classList.remove('oculto'); } else h.classList.add('oculto');
@@ -219,10 +219,14 @@
   // ── Lista de TAG ──
   function claseEstado(s) { return s === 'En Proceso' ? 'proc' : s === 'Programada' ? 'prog' : s === 'Realizada' ? 'ok' : ''; }
   function movilDe(t) {
-    const local = misPendientes().filter((x) => x.tag === t.tag && (x.tipo === 'cierre' || x.tipo === 'estado')).pop();
-    if (local) return { tipo: local.tipo, txt: (local.tipo === 'cierre' ? 'Cierre' : 'En Proceso') + ' guardado en el teléfono' };
-    if (t.movil) return { tipo: t.movil.tipo, txt: (t.movil.tipo === 'cierre' ? 'Cierre enviado' : 'En Proceso enviado') + ' por ' + t.movil.nombre + ' · por aplicar' };
+    const nombre = (tipo, a) => tipo === 'cierre' ? 'Cierre' : tipo === 'estado_ot' ? 'Cambio a «' + (a || '') + '»' : 'En Proceso';
+    const local = misPendientes().filter((x) => x.tag === t.tag && x.id === t.id && ['cierre', 'estado', 'estado_ot'].includes(x.tipo)).pop();
+    if (local) return { tipo: local.tipo, txt: nombre(local.tipo, (local.datos || {}).a_nombre) + ' guardado en el teléfono' };
+    if (t.movil) return { tipo: t.movil.tipo, txt: nombre(t.movil.tipo, t.movil.a_nombre) + ' enviado por ' + t.movil.nombre + (t.movil.tipo === 'estado_ot' ? ' · se aplica al sincronizar' : ' · por aplicar') };
     return null;
+  }
+  function badgeEstado(t) {
+    return '<span class="est-ot" style="background:' + esc(t.estado_color || '#5B6878') + '">' + esc(t.estado_ot || t.status_sp || '') + '</span>';
   }
   function rutaTexto(t) {
     if (!st.nombresArbol) { st.nombresArbol = {}; ((st.cat && st.cat.arbol) || []).forEach((n) => { st.nombresArbol[n.k] = n.n; }); }
@@ -230,14 +234,16 @@
   }
   function filtrados() {
     const f = st.filtro, q = f.q.toLowerCase();
-    return tags().filter((t) => (!f.st || t.status_sp === f.st) && (!f.planta || t.planta === f.planta) && (!f.crit || t.criticidad === f.crit) &&
+    return tags().filter((t) => (!f.st || (t.pestana || 'sin') === f.st) && (!f.estado || t.estado_ot === f.estado) && (!f.crit || t.criticidad === f.crit) &&
       (!q || [t.tag, t.actividad, t.ubicacion, t.sub_ubicacion, t.observacion, t.zona, rutaTexto(t)].join(' ').toLowerCase().includes(q)))
-      .sort((a, b) => ((ORDEN_CRIT[a.criticidad] ?? 3) - (ORDEN_CRIT[b.criticidad] ?? 3)) || String(b.levantamiento).localeCompare(String(a.levantamiento)));
+      .sort((a, b) => (Number(a.orden) || 1e9) - (Number(b.orden) || 1e9));   // mismo orden de la lista de OT de Plan Infra
   }
   function pintarLista() {
-    const sel = $('t-planta'), actual = st.filtro.planta;
-    const plantas = [...new Set(tags().map((t) => t.planta).filter(Boolean))].sort();
-    sel.innerHTML = '<option value="">Planta: Todas</option>' + plantas.map((p) => '<option' + (p === actual ? ' selected' : '') + '>' + esc(p) + '</option>').join('');
+    const sel = $('t-estado'), actual = st.filtro.estado;
+    const enPestana = tags().filter((t) => !st.filtro.st || (t.pestana || 'sin') === st.filtro.st);
+    const estados = [...new Set(enPestana.map((t) => t.estado_ot).filter(Boolean))].sort();
+    sel.innerHTML = '<option value="">Estado: Todos</option>' + estados.map((p) => '<option' + (p === actual ? ' selected' : '') + '>' + esc(p) + '</option>').join('');
+    ['ot', 'ee', 'sin'].forEach((p) => { $('c-' + p).textContent = st.cat ? '(' + tags().filter((t) => (t.pestana || 'sin') === p).length + ')' : ''; });
     document.querySelectorAll('#t-chips .ch').forEach((c) => c.classList.toggle('on', c.dataset.st === st.filtro.st));
     if (!st.cat) { $('t-lista').innerHTML = '<p class="vacio">Sin datos. Vuelve al inicio y toca «Actualizar datos» con conexión.</p>'; $('t-total').textContent = ''; return; }
     const lista = filtrados();
@@ -252,13 +258,13 @@
     document.querySelectorAll('#t-lista [data-tag]').forEach((b) => b.addEventListener('click', () => { st.volverPlan = false; abrirTag(b.dataset.tag, Number(b.dataset.id)); }));
   }
   function tarjetaTag(t) {
-    const m = movilDe(t), ce = claseEstado(t.status_sp);
-    return '<button type="button" class="tg ' + ce + '" data-tag="' + esc(t.tag) + '" data-id="' + esc(t.id) + '">' +
+    const m = movilDe(t);
+    return '<button type="button" class="tg" style="border-left-color:' + esc(t.estado_color || '#8A5A00') + '" data-tag="' + esc(t.tag) + '" data-id="' + esc(t.id) + '">' +
       '<span class="l1"><span class="num">' + esc(t.tag || 'Sin TAG') + '</span>' + (t.criticidad ? '<span class="crit ' + esc(t.criticidad.toLowerCase()) + '">' + esc(t.criticidad) + '</span>' : '') + '</span>' +
       '<span class="act">' + esc(t.actividad) + '</span>' +
       '<span class="s">' + esc([t.ubicacion, t.sub_ubicacion].filter(Boolean).join(' › ')) + '</span>' +
       (m ? '<span class="s" style="color:var(--ambar);font-weight:700">⏳ ' + esc(m.txt) + '</span>' : '') +
-      '<span class="pie2"><span>Levantado ' + esc(fechaCorta(t.levantamiento)) + '</span><span>📷 ' + (t.fotos || 0) + ' · <span class="est ' + ce + '">' + esc(t.status_sp) + '</span></span></span></button>';
+      '<span class="pie2"><span>' + esc(t.folio || ('Levantado ' + fechaCorta(t.levantamiento))) + '</span><span>📷 ' + (t.fotos || 0) + ' · ' + badgeEstado(t) + '</span></span></button>';
   }
 
   // ── Árbol de ubicaciones (el mismo de «Ubicaciones» que usa la lista de OT de Plan Infra) ──
@@ -307,7 +313,8 @@
     const c = $('x-crit'); c.textContent = t.criticidad || ''; c.className = 'crit ' + (t.criticidad || '').toLowerCase(); c.hidden = !t.criticidad;
     $('x-act').textContent = t.actividad;
     const fila = (k, v) => v ? '<dt>' + k + '</dt><dd>' + v + '</dd>' : '';
-    $('x-datos').innerHTML = fila('Status', '<span class="est ' + claseEstado(t.status_sp) + '">' + esc(t.status_sp) + '</span>') +
+    $('x-datos').innerHTML = fila('Estado', badgeEstado(t) + (t.flujo ? ' <span class="ayuda" style="display:inline">' + esc(t.flujo) + (t.pestana === 'ee' ? ' · OT EE espera de pago' : '') + '</span>' : '')) +
+      fila('OT', esc(t.folio || '')) + fila('Status SharePoint', esc(t.status_sp || '')) +
       fila('Planta / Zona', esc([t.planta, t.zona].filter(Boolean).join(' · '))) +
       fila('Ubicación', esc([t.ubicacion, t.sub_ubicacion].filter(Boolean).join(' › '))) +
       fila('Clase', esc([t.clase, t.clase_m].filter(Boolean).join(' · '))) +
@@ -324,7 +331,9 @@
     const t = st.tag; if (!t) return;
     const m = movilDe(t);
     $('x-movil').innerHTML = m ? '<div class="estado visible pendiente" style="margin:0 0 10px">⏳ ' + esc(m.txt) + '</div>' : '';
-    $('x-proceso').hidden = t.status_sp === 'En Proceso' || !!(m && m.tipo !== 'foto');
+    $('x-proceso').hidden = !!t.ot || t.status_sp === 'En Proceso' || !!(m && m.tipo !== 'foto');
+    let trans = []; try { trans = JSON.parse(t.transiciones || '[]'); } catch (e) { trans = []; }
+    $('x-estado-ot').classList.toggle('oculto', !(esSup() && t.ot && trans.length && !(m && m.tipo === 'estado_ot')));
     $('x-cerrar').hidden = !!(m && m.tipo === 'cierre');
     $('x-acciones').style.gridTemplateColumns = $('x-proceso').hidden || $('x-cerrar').hidden ? '1fr' : '1fr 1fr';
   }
@@ -337,10 +346,15 @@
     $('x-nfotos').textContent = '(' + todas.length + ')';
     $('x-fotos').innerHTML = todas.map((f, i) => '<button type="button" class="ft" data-i="' + i + '"><img src="' + f.mini + '" alt=""><span>' +
       esc(f.local ? 'en teléfono' : ({ antes: 'Antes', despues: 'Después' }[f.momento] || 'Foto')) + '</span></button>').join('') +
-      '<button type="button" class="ft add" data-cam="1"><div><b>📷</b>Cámara</div></button><button type="button" class="ft add" data-cam="0"><div><b>🖼</b>Galería</div></button>';
+      '';
+    $('x-fotos-add').innerHTML = '<div><b>📷 Fotos ANTES</b><button type="button" data-cam="1" data-mom="antes">Cámara</button> <button type="button" data-cam="0" data-mom="antes">Galería</button></div>' +
+      '<div class="desp"><b>✅ Fotos DESPUÉS</b><button type="button" data-cam="1" data-mom="despues">Cámara</button> <button type="button" data-cam="0" data-mom="despues">Galería</button></div>';
     $('x-fotos').querySelectorAll('[data-i]').forEach((b) => b.addEventListener('click', () => verFoto(todas[Number(b.dataset.i)])));
-    $('x-fotos').querySelectorAll('[data-cam]').forEach((b) => b.addEventListener('click', () => pedirFotos(b.dataset.cam === '1',
-      { lista: st.fotosTag, momento: 'antes', estado: 'x-estado-fotos', pintar: pintarNuevasFotos })));
+    $('x-fotos-add').querySelectorAll('[data-cam]').forEach((b) => b.addEventListener('click', () => {
+      if (st.fotosTag.length && st.fotosTag[0].momento !== b.dataset.mom) { st.fotosTag.forEach((f) => fotoBorrar(f.foto_id)); st.fotosTag = []; }
+      $('x-momento').value = b.dataset.mom;
+      pedirFotos(b.dataset.cam === '1', { lista: st.fotosTag, momento: b.dataset.mom, estado: 'x-estado-fotos', pintar: pintarNuevasFotos });
+    }));
     $('x-fotos-nota').textContent = t.fotos && !st.fotosServidor[t.tag] && !navigator.onLine ? 'Hay ' + t.fotos + ' foto(s) en el servidor; se ven con conexión.' : 'Toca una foto para verla grande.';
   }
   function pintarNuevasFotos() {
@@ -460,6 +474,56 @@
     abrirNuevo();
     estado('n-estado', 'ok', 'TAG ' + tag + ' guardado ✔', (navigator.onLine ? 'Se está enviando. ' : 'Se enviará al volver la señal. ') +
       'El número queda confirmado al recibirlo Google; aparecerá en la lista cuando Plan Infra lo aplique.');
+  }
+
+  // ── Cambiar estado de la OT (supervisores; mismas reglas que Plan Infra) ──
+  function abrirCambioEstado() {
+    const t = st.tag; let trans = [];
+    try { trans = JSON.parse(t.transiciones || '[]'); } catch (e) { trans = []; }
+    $('e-tag').innerHTML = '<b>' + esc(t.tag) + '</b> · ' + esc(t.actividad) + '<span class="ayuda">' + esc(t.folio) + ' · estado actual ' + badgeEstado(t) + ' · ' + esc(t.flujo) + '</span>';
+    const op = (x) => '<label class="' + x.t + '"><input type="radio" name="e-a" value="' + esc(x.c) + '" data-com="' + (x.com ? 1 : 0) + '" data-n="' + esc(x.n) + '"><span>' + esc(x.n) +
+      '<small>' + (x.t === 'sig' ? 'Siguiente paso del flujo' : 'Volver a este estado') + (x.com ? ' · requiere comentario' : '') + '</small></span></label>';
+    const sig = trans.filter((x) => x.t === 'sig'), ant = trans.filter((x) => x.t === 'ant');
+    $('e-opciones').innerHTML = (sig.length ? '<h3>Avanzar</h3>' + sig.map(op).join('') : '') + (ant.length ? '<h3>Retroceder</h3>' + ant.map(op).join('') : '');
+    $('e-coment').value = ''; $('e-req').classList.add('oculto'); estado('e-estado', '');
+    document.querySelectorAll('#e-opciones input').forEach((i) => i.addEventListener('change', () => $('e-req').classList.toggle('oculto', i.dataset.com !== '1')));
+    ir('estado');
+  }
+  function enviarCambioEstado(ev) {
+    ev.preventDefault();
+    const sel = document.querySelector('#e-opciones input:checked'), t = st.tag, com = $('e-coment').value.trim();
+    if (!sel) { estado('e-estado', 'error', 'Elige el nuevo estado.'); return; }
+    if (sel.dataset.com === '1' && !com) { estado('e-estado', 'error', 'Este cambio requiere un comentario.'); return; }
+    encolar('estado_ot', t, { ot: t.ot, de: t.estado_cod, de_nombre: t.estado_ot, a: sel.value, a_nombre: sel.dataset.n, comentario: com }, []);
+    abrirTag(t.tag, t.id);
+    estado('x-estado', 'ok', 'Cambio a «' + sel.dataset.n + '» guardado ✔', 'Se aplica en Plan Infra al sincronizar. Toca «Sincronizar» en el inicio para hacerlo ahora.');
+  }
+
+  // ── Sincronizar con Plan Infra (lo atiende el PC de Plan Infra, que revisa cada 30 s) ──
+  async function sincronizarConPlanInfra() {
+    if (st.sincPI) return;
+    st.sincPI = true;
+    const b = $('b-actualizar'), info = $('i-datos');
+    b.disabled = true;
+    try {
+      await sincronizar();                        // primero sube lo pendiente del teléfono
+      info.textContent = 'Pidiendo sincronización a Plan Infra…';
+      const r = await api('pedirSync', {});
+      if (!r.ok) throw new Error(r.error || 'No se pudo pedir la sincronización.');
+      const pedido = r.pedido, hasta = Date.now() + 3 * 60000;
+      while (Date.now() < hasta) {
+        info.textContent = 'Esperando a Plan Infra… (el PC con Plan Infra debe estar encendido)';
+        await new Promise((ok) => setTimeout(ok, 8000));
+        await cargarCatalogo();
+        const s = (st.cat && st.cat.sync) || {};
+        if (s.atendido && s.atendido >= pedido) { pintarInicio(); info.textContent = 'Sincronizado ✔ · datos de Plan Infra al ' + String(st.cat.publicado || '').replace('T', ' '); return; }
+      }
+      pintarInicio();
+      info.textContent = 'Plan Infra no respondió en 3 minutos: revisa que el PC esté encendido con Plan Infra abierto. Quedó pedido y se hará apenas responda.';
+    } catch (e) {
+      await cargarCatalogo(); pintarInicio();
+      info.textContent = 'No se pudo sincronizar: ' + e.message;
+    } finally { st.sincPI = false; b.disabled = false; }
   }
 
   // ── Planificación (solo supervisores; mismos datos del Planificador de Plan Infra) ──
@@ -819,9 +883,11 @@
     $('f-nuevo').addEventListener('submit', enviarNuevo);
     $('f-nuevo').addEventListener('change', () => { const d = datosNuevo(); guardar(K.bor, d); });
     $('b-salir').addEventListener('click', salir);
-    $('b-actualizar').addEventListener('click', async () => { $('i-datos').textContent = 'Actualizando…'; await cargarCatalogo(); pintarInicio(); sincronizar(); });
+    $('b-actualizar').addEventListener('click', sincronizarConPlanInfra);
+    $('x-estado-ot').addEventListener('click', abrirCambioEstado);
+    $('f-estado').addEventListener('submit', enviarCambioEstado);
+    $('t-estado').addEventListener('change', (e) => { st.filtro.estado = e.target.value; pintarLista(); });
     $('t-q').addEventListener('input', (e) => { st.filtro.q = e.target.value.trim(); st.pagina = 60; pintarLista(); });
-    $('t-planta').addEventListener('change', (e) => { st.filtro.planta = e.target.value; pintarLista(); });
     $('t-crit').addEventListener('change', (e) => { st.filtro.crit = e.target.value; pintarLista(); });
     document.querySelectorAll('#t-chips .ch').forEach((c) => c.addEventListener('click', () => { st.filtro.st = c.dataset.st; st.pagina = 60; pintarLista(); }));
     $('t-mas').addEventListener('click', () => { st.pagina += 60; pintarLista(); });

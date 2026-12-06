@@ -58,9 +58,9 @@
     <section id="v-inicio" class="vista" hidden>
       <p class="saludo">Hola, <b id="i-nombre"></b> <span id="i-rol" class="chip"></span></p>
       <div class="resumen">
-        <button type="button" class="r" data-filtro="Pendiente"><b id="i-n-pend">–</b><span>Pendientes</span></button>
-        <button type="button" data-filtro="En Proceso"><b id="i-n-proc">–</b><span>En proceso</span></button>
-        <button type="button" data-filtro="Programada"><b id="i-n-prog">–</b><span>Programadas</span></button>
+        <button type="button" class="r" data-filtro="ot"><b id="i-n-pend">–</b><span>OT abiertas</span></button>
+        <button type="button" data-filtro="ee"><b id="i-n-proc">–</b><span>OT EE · pago</span></button>
+        <button type="button" data-filtro="sin"><b id="i-n-prog">–</b><span>Sin OT</span></button>
       </div>
       <!-- Módulo 1: Seguimiento de TAG (los próximos módulos se agregan como otro bloque .menu) -->
       <div class="menu" data-modulo="tag">
@@ -70,7 +70,7 @@
         <button class="mbtn sec" data-ir="historial" type="button"><span class="ico">✔</span>Mis registros</button>
         <button class="mbtn sec" data-ir="pendientes" type="button"><span class="ico">⟳</span>Pendientes <b id="i-pend"></b></button>
         <button class="mbtn sec" data-ir="cuenta" type="button"><span class="ico">⚿</span>Mi cuenta</button>
-        <button class="mbtn sec" id="b-actualizar" type="button"><span class="ico">↻</span>Actualizar datos</button>
+        <button class="mbtn sec" id="b-actualizar" type="button"><span class="ico">↻</span>Sincronizar</button>
         <a id="i-hoja" class="mbtn sec oculto" target="_blank" rel="noopener"><span class="ico">▦</span>Abrir hoja de cálculo</a>
       </div>
       <p id="i-datos" class="nota" style="text-align:center;margin-top:6px"></p>
@@ -86,13 +86,13 @@
       </div>
       <div class="buscar"><input id="t-q" type="search" placeholder="Buscar TAG, actividad, ubicación…" autocomplete="off"></div>
       <div class="chips" id="t-chips">
-        <button type="button" class="ch on" data-st="Pendiente">Pendiente</button>
-        <button type="button" class="ch" data-st="En Proceso">En Proceso</button>
-        <button type="button" class="ch" data-st="Programada">Programada</button>
+        <button type="button" class="ch on" data-st="ot">OT <b id="c-ot"></b></button>
+        <button type="button" class="ch" data-st="ee">OT EE · espera de pago <b id="c-ee"></b></button>
+        <button type="button" class="ch" data-st="sin">Sin OT <b id="c-sin"></b></button>
         <button type="button" class="ch" data-st="">Todas</button>
       </div>
       <div class="fila2" style="margin-bottom:6px">
-        <select id="t-planta" aria-label="Planta"><option value="">Planta: Todas</option></select>
+        <select id="t-estado" aria-label="Estado"><option value="">Estado: Todos</option></select>
         <select id="t-crit" aria-label="Criticidad"><option value="">Criticidad: Todas</option><option>Critica</option><option>Mayor</option><option>Menor</option></select>
       </div>
       <p id="t-total" class="total"></p>
@@ -112,6 +112,7 @@
       <div class="tarjeta">
         <h2>Fotos <span id="x-nfotos"></span></h2>
         <div id="x-fotos" class="fotos"></div>
+        <div id="x-fotos-add" class="fotos-add"></div>
         <div id="x-subir" class="oculto">
           <div class="fotos" id="x-nuevas"></div>
           <div class="campo"><label for="x-momento">Las fotos son del…</label>
@@ -126,6 +127,7 @@
         <div id="x-plan-l"></div>
         <button type="button" class="boton peq azul" id="x-programar" style="margin-top:6px">PROGRAMAR</button>
       </div>
+      <button class="boton peq azul oculto" id="x-estado-ot" type="button" style="margin-bottom:10px">CAMBIAR ESTADO DE LA OT</button>
       <div class="dos" id="x-acciones"><button class="boton peq azul" id="x-proceso" type="button">EN PROCESO</button><button class="boton peq" id="x-cerrar" type="button">CERRAR TAG</button></div>
       <div id="x-estado" class="estado"></div>
     </section>
@@ -165,6 +167,21 @@
         <div id="pr-hh" class="hh"></div>
         <button class="boton" type="submit">GUARDAR PROGRAMACIÓN</button>
         <div id="pr-estado" class="estado"></div>
+      </form>
+    </section>
+
+    <!-- Cambiar estado de la OT (supervisores; mismas reglas que Plan Infra) -->
+    <section id="v-estado" class="vista" hidden>
+      <button class="volver" data-ir="detalle" type="button">‹ Volver al TAG</button>
+      <form id="f-estado" class="tarjeta" novalidate autocomplete="off">
+        <h1>Cambiar estado de la OT</h1>
+        <div id="e-tag" class="caja" style="margin-bottom:12px;font-size:14px"></div>
+        <div id="e-opciones" class="opciones"></div>
+        <div class="campo"><label for="e-coment">Comentario <span id="e-req" class="req oculto">* obligatorio para este cambio</span></label>
+          <textarea id="e-coment" maxlength="500"></textarea></div>
+        <p class="nota">Se aplica en Plan Infra al sincronizar, con las mismas reglas del programa. Si allá no se permite, verás el motivo en «Mis registros».</p>
+        <button class="boton" type="submit">GUARDAR CAMBIO DE ESTADO</button>
+        <div id="e-estado" class="estado"></div>
       </form>
     </section>
 
