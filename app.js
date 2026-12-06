@@ -202,7 +202,7 @@
     if (!st.sesion) return;
     $('i-nombre').textContent = st.sesion.nombre;
     $('i-rol').textContent = st.sesion.rol === 'supervisor' ? 'SUPERVISOR' : 'TÉCNICO';
-    const n = (s) => tags().filter((t) => (t.pestana || 'sin') === s).length;
+    const n = (s) => tags().filter((t) => pestanaDe(t) === s).length;
     $('i-n-pend').textContent = st.cat ? n('ot') : '–';
     $('i-n-proc').textContent = st.cat ? n('ee') : '–';
     $('i-n-prog').textContent = st.cat ? n('sin') : '–';
@@ -225,6 +225,8 @@
     if (t.movil) return { tipo: t.movil.tipo, txt: nombre(t.movil.tipo, t.movil.a_nombre) + ' enviado por ' + t.movil.nombre + (t.movil.tipo === 'estado_ot' ? ' · se aplica al sincronizar' : ' · por aplicar') };
     return null;
   }
+  /** Pestaña de Plan Infra (OT / OT EE / Sin OT); con datos de un servidor anterior se deduce de si tiene OT. */
+  function pestanaDe(t) { return t.pestana || (t.ot ? 'ot' : 'sin'); }
   function badgeEstado(t) {
     return '<span class="est-ot" style="background:' + esc(t.estado_color || '#5B6878') + '">' + esc(t.estado_ot || t.status_sp || '') + '</span>';
   }
@@ -234,16 +236,16 @@
   }
   function filtrados() {
     const f = st.filtro, q = f.q.toLowerCase();
-    return tags().filter((t) => (!f.st || (t.pestana || 'sin') === f.st) && (!f.estado || t.estado_ot === f.estado) && (!f.crit || t.criticidad === f.crit) &&
+    return tags().filter((t) => (!f.st || pestanaDe(t) === f.st) && (!f.estado || t.estado_ot === f.estado) && (!f.crit || t.criticidad === f.crit) &&
       (!q || [t.tag, t.actividad, t.ubicacion, t.sub_ubicacion, t.observacion, t.zona, rutaTexto(t)].join(' ').toLowerCase().includes(q)))
       .sort((a, b) => (Number(a.orden) || 1e9) - (Number(b.orden) || 1e9));   // mismo orden de la lista de OT de Plan Infra
   }
   function pintarLista() {
     const sel = $('t-estado'), actual = st.filtro.estado;
-    const enPestana = tags().filter((t) => !st.filtro.st || (t.pestana || 'sin') === st.filtro.st);
+    const enPestana = tags().filter((t) => !st.filtro.st || pestanaDe(t) === st.filtro.st);
     const estados = [...new Set(enPestana.map((t) => t.estado_ot).filter(Boolean))].sort();
     sel.innerHTML = '<option value="">Estado: Todos</option>' + estados.map((p) => '<option' + (p === actual ? ' selected' : '') + '>' + esc(p) + '</option>').join('');
-    ['ot', 'ee', 'sin'].forEach((p) => { $('c-' + p).textContent = st.cat ? '(' + tags().filter((t) => (t.pestana || 'sin') === p).length + ')' : ''; });
+    ['ot', 'ee', 'sin'].forEach((p) => { $('c-' + p).textContent = st.cat ? '(' + tags().filter((t) => pestanaDe(t) === p).length + ')' : ''; });
     document.querySelectorAll('#t-chips .ch').forEach((c) => c.classList.toggle('on', c.dataset.st === st.filtro.st));
     if (!st.cat) { $('t-lista').innerHTML = '<p class="vacio">Sin datos. Vuelve al inicio y toca «Actualizar datos» con conexión.</p>'; $('t-total').textContent = ''; return; }
     const lista = filtrados();
