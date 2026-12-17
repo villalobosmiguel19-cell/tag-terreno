@@ -73,13 +73,10 @@
         <button class="mbtn sec" id="b-actualizar" type="button"><span class="ico">↻</span>Sincronizar</button>
         <a id="i-hoja" class="mbtn sec oculto" target="_blank" rel="noopener"><span class="ico">▦</span>Abrir hoja de cálculo</a>
       </div>
-      <!-- Módulo 2: Inspección de infraestructura -->
-      <div class="menu" data-modulo="infra">
-        <button class="mbtn insp" data-ir="inspeccion" type="button"><span class="ico">🏗</span>Inspección de infraestructura<small id="i-insp-res"></small></button>
-      </div>
-      <!-- Módulo 3: Ubicaciones (crear/modificar y fotos) -->
+      <!-- Módulo 2: Ubicaciones e inspecciones (fusionados): se abre una ubicación y desde ahí se inspecciona por mes -->
       <div class="menu" data-modulo="ubic">
-        <button class="mbtn ubi" data-ir="ubic" type="button"><span class="ico">📍</span>Ubicaciones<small id="i-ubic-res"></small></button>
+        <button class="mbtn ubi" data-ir="ubic" type="button"><span class="ico">📍</span>Ubicaciones e inspecciones<small id="i-ubic-res"></small></button>
+        <small id="i-insp-res" style="display:none"></small>
       </div>
       <p id="i-datos" class="nota" style="text-align:center;margin-top:6px"></p>
       <button id="b-salir" class="boton secundario" type="button">Cerrar sesión</button>
@@ -246,16 +243,19 @@
 
     <!-- Inspección de infraestructura (checklist de /auditorias) -->
     <section id="v-inspeccion" class="vista" hidden>
-      <button class="volver" data-ir="inicio" type="button">‹ Inicio</button>
+      <button class="volver" id="q-volver" type="button">‹ Atrás</button>
       <form id="f-insp" class="tarjeta" autocomplete="off" novalidate>
         <h1>Inspección de infraestructura</h1>
         <p class="nota">Revisa cada elemento. <b>No conforme</b> exige observación y genera un hallazgo en Plan Infra. El borrador se guarda solo en el teléfono.</p>
+        <div id="q-ctx" class="q-ctx" hidden></div>
+        <div id="q-libre">
         <div class="campo" id="q-planta-c"><label for="q-planta">Planta</label><select id="q-planta"></select></div>
         <div class="campo"><label for="q-zona">Zona / sector</label><select id="q-zona"></select></div>
         <div class="campo" id="q-ubic-c"><label>Ubicación <span class="ayuda" style="display:inline">(árbol de Ubicaciones de Plan Infra)</span></label><div id="q-ubic" class="q-ubic"></div></div>
         <div class="dos">
           <div class="campo"><label for="q-fecha">Fecha</label><input id="q-fecha" type="date"></div>
           <div class="campo"><label for="q-hora">Hora</label><input id="q-hora" type="time"></div>
+        </div>
         </div>
         <p class="nota" style="margin:0">Auditor: <b id="q-auditor"></b></p>
       </form>
@@ -275,6 +275,10 @@
         <p class="ub-ruta" id="ub-ruta"></p>
         <h1 id="ub-titulo">Ubicaciones</h1>
         <p class="nota" id="ub-nota" style="margin:0 0 10px"></p>
+        <div id="ub-insp" class="ub-insp" hidden>
+          <b>📋 Inspección por mes</b>
+          <div id="ub-meses" class="ub-meses"></div>
+        </div>
         <div class="ub-acc" id="ub-acc">
           <button type="button" class="boton peq azul" id="ub-fotos">📷 FOTOS</button>
           <button type="button" class="boton peq" id="ub-agregar">＋ AGREGAR</button>

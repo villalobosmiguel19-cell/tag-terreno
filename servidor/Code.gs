@@ -407,7 +407,7 @@ function catalogo_(s) {
   const tags = tagsPublicados_();
   const lis = listas_();
   const mov = hoja_(H.MOV).getDataRange().getValues();
-  const pend = {}, nuevos = [], planesPend = [], ubicPend = [];
+  const pend = {}, nuevos = [], planesPend = [], ubicPend = [], inspPend = [];
   for (let i = 1; i < mov.length; i++) {
     const f = mov[i];
     if (String(f[M['Estado']]) !== ESTADOS.PEND) continue;
@@ -415,6 +415,7 @@ function catalogo_(s) {
     if (RE_TAG.test(tag)) lis.usados.push(tag);
     const tipo = String(f[M['Tipo']]);
     if (tipo.indexOf('ubic_') === 0) { ubicPend.push(movimiento_(f)); continue; }
+    if (tipo === 'inspeccion' && String(f[M['Estado']]) === ESTADOS.PEND) { const mi = movimiento_(f); inspPend.push({ tipo: 'inspeccion', datos: { ub_k: (mi.datos || {}).ub_k || '', mes: (mi.datos || {}).mes || '' } }); }
     if (tipo === 'nuevo') { nuevos.push(movimiento_(f)); continue; }
     if (tipo === 'plan') { planesPend.push(movimiento_(f)); continue; }
     if (tipo === 'cierre' || tipo === 'estado' || tipo === 'estado_ot') {
@@ -426,7 +427,7 @@ function catalogo_(s) {
   tags.forEach(function (t) { t.fotos = fotos[t.tag] || 0; if (pend[t.tag]) t.movil = pend[t.tag]; });
   const sup = s.rol === 'supervisor';
   return { publicado: prop_('PUBLICADO') || '', tags: tags, listas: lis, nuevos: nuevos, arbol: arbol_(),
-    planificacion: sup ? planificacion_() : null, infra: leerJson_(H_INFRA), modulos: s.modulos || ['tag'], planes_pendientes: sup ? planesPend : [], ubic_pendientes: ubicPend,
+    planificacion: sup ? planificacion_() : null, infra: leerJson_(H_INFRA), modulos: s.modulos || ['tag'], planes_pendientes: sup ? planesPend : [], ubic_pendientes: ubicPend, insp_pendientes: inspPend,
     sync: { pedido: prop_('SYNC_PEDIDO') || '', atendido: prop_('SYNC_ATENDIDO') || '', por: prop_('SYNC_POR') || '' },
     hoja: s.rol === 'supervisor' ? (prop_('HOJA_URL') || '') : '', usuario: s.u, nombre: s.nombre, rol: s.rol };
 }
@@ -641,7 +642,7 @@ function registrar_(s, p) {
     });
     if (!items.length) throw falla_('La inspección no trae ítems.');
     datos = { planta_id: /^\d+$/.test(String(d.planta_id || '')) ? Number(d.planta_id) : '', planta: texto_(d.planta, 120), zona: texto_(d.zona, 120),
-      ubicacion: ubicacionInsp_(d.ubicacion), fecha: String(d.fecha), hora: /^\d{2}:\d{2}$/.test(String(d.hora || '')) ? String(d.hora) : '', items: items };
+      ubicacion: ubicacionInsp_(d.ubicacion), ub_k: /^(plant|area|sector|subsector|location):\d+$/.test(String(d.ub_k || '')) ? String(d.ub_k) : '', mes: /^\d{4}-\d{2}$/.test(String(d.mes || '')) ? String(d.mes) : '', fecha: String(d.fecha), hora: /^\d{2}:\d{2}$/.test(String(d.hora || '')) ? String(d.hora) : '', items: items };
     tag = '';
     actividad = 'Inspección de infraestructura · ' + (datos.zona || datos.planta || '');
   } else {    // nuevo

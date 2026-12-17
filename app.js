@@ -11,7 +11,7 @@
 (function () {
   'use strict';
 
-  const VERSION = 'tt-v9';
+  const VERSION = 'tt-v10';
   const API = (window.TT_CONFIG || {}).API_URL || '';
   const K = { ses: 'tt_sesion', cat: 'tt_catalogo', cola: 'tt_cola', disp: 'tt_dispositivo', ult: 'tt_ultimo_usuario', hist: 'tt_historial_', bor: 'tt_borrador_nuevo', vista: 'tt_vista_lista', abiertos: 'tt_arbol_abiertos', insp: 'tt_inspeccion_borrador', vistaAct: 'tt_vista_actual', destFoto: 'tt_destino_foto', ubk: 'tt_ubic_actual' };
   const $ = (id) => document.getElementById(id);
@@ -244,8 +244,8 @@
     $('i-datos').textContent = st.cat ? 'Datos de Plan Infra al ' + String(st.cat.publicado || '—').replace('T', ' ') + ' · ' + tags().length + ' TAG abiertos'
       : 'Sin datos todavía. Toca «Actualizar datos» con conexión.';
     const h = $('i-hoja'); if (st.cat && st.cat.hoja) { h.href = st.cat.hoja; h.classList.remove('oculto'); } else h.classList.add('oculto');
-    const nUb = misPendientes().filter((x) => String(x.tipo).indexOf('ubic_') === 0).length; $('i-ubic-res').textContent = nUb ? nUb + ' cambio(s) por enviar' : '';
     const bq = leer(K.insp, null); $('i-insp-res').textContent = bq && bq.uid === st.sesion.usuario ? 'Borrador en curso' : '';
+    const nUb = misPendientes().filter((x) => String(x.tipo).indexOf('ubic_') === 0).length; $('i-ubic-res').textContent = nUb ? nUb + ' cambio(s) por enviar' : (bq && bq.uid === st.sesion.usuario ? 'Inspección en borrador' : '');
     const p = misPendientes().length; $('i-pend').textContent = p ? String(p) : '';
     document.querySelectorAll('[data-modulo]').forEach((m) => { m.hidden = (st.sesion.modulos || ['tag']).indexOf(m.dataset.modulo) === -1; });
     const ip = $('i-plan'); ip.classList.toggle('oculto', !(esSup() && planif()));
@@ -835,6 +835,12 @@
     pintarUbicInsp();
     $('q-zona').value = q.zona; $('q-fecha').value = q.fecha; $('q-fecha').max = hoyIso(); $('q-hora').value = q.hora;
     $('q-auditor').textContent = st.sesion.nombre;
+    $('q-libre').hidden = !!q.ub_k; $('q-ctx').hidden = !q.ub_k;
+    if (q.ub_k) {
+      st.ub.k = q.ub_k;
+      const a = ubArbol();
+      $('q-ctx').innerHTML = 'Ubicación<b>' + esc(ubRuta(a.por, q.ub_k).map((x) => x.n).join(' › ') || q.ub_k) + '</b>Mes de la inspección: <b>' + esc(mesTxt(q.mes)) + '</b>';
+    }
     estado('q-estado', '');
     pintarInsp();
   }
@@ -901,6 +907,7 @@
   }
   function leerCabeceraInsp() {
     const q = st.insp;
+    if (q.ub_k) { guardarInsp(); return; }
     q.planta_id = $('q-planta').value; q.zona = $('q-zona').value; q.fecha = $('q-fecha').value; q.hora = $('q-hora').value;
     guardarInsp();
   }
@@ -922,18 +929,63 @@
     const fotos = []; q.items.forEach((it) => it.f.forEach((f) => fotos.push(f)));
     const pl = inf.plantas.find((p) => String(p.id) === String(q.planta_id));
     const datos = { planta_id: q.planta_id ? Number(q.planta_id) : '', planta: pl ? pl.n : '', zona: q.zona, fecha: q.fecha, hora: q.hora,
-      ubicacion: { ruta: (q.ubic || []).slice(), nombre: nombreUbic(q.ubic) },
+      ubicacion: q.ub_k ? { ruta: q.ubic.slice(), nombre: q.ub_nombre } : { ruta: (q.ubic || []).slice(), nombre: nombreUbic(q.ubic) },
+      ub_k: q.ub_k || '', mes: q.mes || '',
       items: q.items.map((it) => ({ c: it.c, e: it.e, r: it.r, o: it.o.trim(), f: it.f.map((f) => f.foto_id) })) };
-    const ok = encolar('inspeccion', { tag: 'INFRA', id: null, actividad: 'Inspección de infraestructura · ' + q.zona }, datos, fotos);
+    const ok = encolar('inspeccion', { tag: 'INFRA', id: null, actividad: 'Inspección · ' + (q.ub_nombre || q.zona) + (q.mes ? ' · ' + q.mes : '') }, datos, fotos);
+    const deNodo = !!q.ub_k, msgOk = 'Inspección guardada ✔ ' + (navigator.onLine ? 'Se está enviando.' : 'Se enviará al volver la señal.') + ' Mírala en «Mis registros».';
     st.insp = null; borrar(K.insp);
-    ir('inicio');
-    $('i-datos').textContent = 'Inspección guardada ✔ ' + (navigator.onLine ? 'Se está enviando.' : 'Se enviará al volver la señal.') + ' Mírala en «Mis registros».';
+    if (deNodo) { ir('ubic'); estado('ub-estado', 'ok', msgOk); } else { ir('inicio'); $('i-datos').textContent = msgOk; }
     if (!ok) alert('Atención: el teléfono casi no tiene espacio; revisa «Pendientes de envío».');
   }
   function descartarInsp() {
     if (!confirm('¿Descartar el borrador de la inspección (resultados y fotos)? No se puede deshacer.')) return;
     (st.insp ? st.insp.items : []).forEach((it) => it.f.forEach((f) => fotoBorrar(f.foto_id)));
-    st.insp = null; borrar(K.insp); abrirInsp();
+    const nodo = st.insp && st.insp.ub_k; st.insp = null; borrar(K.insp);
+    if (nodo) ir('ubic'); else abrirInsp();
+  }
+
+  // ── Inspección desde una ubicación (módulos fusionados): se elige el nodo y el mes ──
+  const MESES_C = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+  function mesTxt(m) { const x = /^(\d{4})-(\d{2})$/.exec(m || ''); return x ? MESES[Number(x[2]) - 1] + ' ' + x[1] : ''; }
+  function mesesRecientes(n) { const h = new Date(), r = []; for (let i = 0; i < n; i++) { const d = new Date(h.getFullYear(), h.getMonth() - i, 1); r.push(d.getFullYear() + '-' + p2(d.getMonth() + 1)); } return r; }
+  /** Estado de la inspección de una ubicación en un mes: hecha en Plan Infra, enviada sin aplicar, o por enviar. */
+  function estadoMes(k, mes) {
+    const h = (infra().hechas || []).filter((x) => x.k === k && x.m === mes);
+    if (h.length) return { t: 'ok', folio: h[0].a, nc: h.reduce((a, x) => a + (x.nc || 0), 0) };
+    const pend = misPendientes().concat(((st.cat && st.cat.insp_pendientes) || []).map((x) => ({ tipo: x.tipo, datos: x.datos })))
+      .some((x) => x.tipo === 'inspeccion' && x.datos && x.datos.ub_k === k && x.datos.mes === mes);
+    return pend ? { t: 'pe' } : null;
+  }
+  function iniciarInspNodo(k, mes) {
+    const a = ubArbol(), n = a.por[k]; if (!n) return;
+    if (k.indexOf('nuevo:') === 0) { alert('Esta ubicación aún no se sincroniza con Plan Infra. Toca «Sincronizar» en el inicio y vuelve a intentar.'); return; }
+    const ya = estadoMes(k, mes);
+    if (ya && !confirm(ya.t === 'ok' ? 'Ya hay una inspección de ' + mesTxt(mes) + ' (' + ya.folio + '). ¿Hacer otra de todos modos?' : 'Ya enviaste una inspección de ' + mesTxt(mes) + ' que aún no se sincroniza. ¿Hacer otra?')) return;
+    const b = leer(K.insp, null);
+    if (b && b.uid === st.sesion.usuario && b.items && (b.ub_k !== k || b.mes !== mes)) {
+      if (!confirm('Tienes un borrador de inspección sin enviar' + (b.ub_nombre ? ' (' + b.ub_nombre + ' · ' + mesTxt(b.mes) + ')' : '') + '. ¿Descartarlo y empezar esta?')) return;
+      b.items.forEach((it) => (it.f || []).forEach((f) => fotoBorrar(f.foto_id))); borrar(K.insp); st.insp = null;
+    }
+    if (!(b && b.uid === st.sesion.usuario && b.ub_k === k && b.mes === mes)) {
+      const ruta = ubRuta(a.por, k), q = nuevaInsp(), hoy = hoyIso(), actual = hoy.slice(0, 7) === mes;
+      const ult = new Date(Number(mes.slice(0, 4)), Number(mes.slice(5)), 0).getDate();
+      const raiz = /^plant:(\d+)$/.exec(ruta[0] ? ruta[0].k : '');
+      Object.assign(q, { ub_k: k, mes: mes, ubic: ruta.map((x) => x.k), ub_nombre: ruta.map((x) => x.n).join(' › '),
+        planta_id: raiz ? raiz[1] : q.planta_id, zona: (ruta[1] || ruta[0]).n, fecha: actual ? hoy : mes + '-' + p2(ult) });
+      st.insp = q; guardarInsp();
+    } else st.insp = b;
+    ir('inspeccion');
+  }
+  function pintarMesesUb(n) {
+    const caja = $('ub-insp'); caja.hidden = !(n && n.l !== 'plant' && n.k.indexOf('nuevo:') !== 0);
+    if (caja.hidden) return;
+    $('ub-meses').innerHTML = mesesRecientes(6).map((m) => {
+      const e = estadoMes(n.k, m), cls = e ? (e.t === 'ok' ? (e.nc ? 'nc' : 'ok') : 'pe') : '';
+      return '<button type="button" class="ub-mes ' + cls + '" data-m="' + m + '">' + MESES_C[Number(m.slice(5)) - 1].toUpperCase() + ' ' + m.slice(2, 4) +
+        '<small>' + (e ? (e.t === 'ok' ? '✔ ' + (e.nc ? e.nc + ' NC' : 'OK') : '⏳ por enviar') : 'inspeccionar') + '</small></button>';
+    }).join('');
+    $('ub-meses').querySelectorAll('[data-m]').forEach((b) => b.addEventListener('click', () => iniciarInspNodo(n.k, b.dataset.m)));
   }
 
   // ── Ubicaciones: crear / modificar y fotos (el árbol es el de Plan Infra; lo creado aquí se aplica solo al sincronizar) ──
@@ -977,13 +1029,13 @@
     $('ub-agregar').hidden = !(sup && actual && HIJO_UB[actual.l]);
     if (actual && HIJO_UB[actual.l]) $('ub-agregar').textContent = '＋ AGREGAR ' + NIVEL_UB[HIJO_UB[actual.l]].toUpperCase();
     $('ub-editar').hidden = !(sup && actual && actual.l !== 'plant');
-    $('ub-acc').hidden = !actual;
+    $('ub-acc').hidden = !actual; pintarMesesUb(actual);
     const hijos = q ? a.lista.filter((n) => n.n.toLowerCase().includes(q)) : a.lista.filter((n) => n.p === (st.ub.k || ''));
     hijos.sort((x, y) => x.n.localeCompare(y.n));
     const nietos = (n) => a.lista.filter((h) => h.p === n.k).length;
     $('ub-lista').innerHTML = hijos.map((n) => '<button type="button" class="ub-n' + (n.pend ? ' pend' : '') + '" data-k="' + esc(n.k) + '"><span><span class="niv">' + esc(NIVEL_UB[n.l]) + '</span><b>' + esc(n.n) + '</b>' +
       (q ? '<span class="niv" style="text-transform:none">' + esc(ubRuta(a.por, n.k).slice(0, -1).map((x) => x.n).join(' › ')) + '</span>' : '') +
-      (n.pend ? '<span class="nota-p">⏳ por sincronizar</span>' : '') + '</span><small>' + (nietos(n) ? nietos(n) + ' ▸' : '') + (n.f ? ' 📷' + n.f : '') + '</small></button>').join('') ||
+      (n.pend ? '<span class="nota-p">⏳ por sincronizar</span>' : '') + '</span><small>' + (nietos(n) ? nietos(n) + ' ▸' : '') + (n.f ? ' 📷' + n.f : '') + (estadoMes(n.k, mesesRecientes(1)[0]) ? ' 📋✔' : '') + '</small></button>').join('') ||
       '<p class="vacio">' + (q ? 'Nada con ese nombre.' : (actual ? 'Sin ubicaciones dentro.' + (sup && HIJO_UB[actual.l] ? ' Usa «＋ AGREGAR».' : '') : 'Sin datos.')) + '</p>';
     $('ub-lista').querySelectorAll('[data-k]').forEach((b) => b.addEventListener('click', () => { st.ub.k = b.dataset.k; st.ub.q = ''; pintarUb(); window.scrollTo(0, 0); }));
   }
@@ -1196,6 +1248,7 @@
     document.querySelectorAll('#t-vista button').forEach((b) => b.addEventListener('click', () => { st.vista = b.dataset.vista; guardar(K.vista, st.vista); pintarLista(); }));
     ['q-planta', 'q-zona', 'q-fecha', 'q-hora'].forEach((id) => $(id).addEventListener('change', leerCabeceraInsp));
     $('ub-volver').addEventListener('click', ubAtras);
+    $('q-volver').addEventListener('click', () => ir(st.insp && st.insp.ub_k ? 'ubic' : 'inicio'));
     $('ub-q').addEventListener('input', (e) => { st.ub.q = e.target.value; pintarUb(); });
     $('ub-agregar').addEventListener('click', () => abrirFormUb('nueva'));
     $('ub-editar').addEventListener('click', () => abrirFormUb('editar'));
