@@ -248,3 +248,21 @@ input:disabled { background: var(--azul-claro); color: var(--texto-2); }
 .fotos-add div.desp b { color: var(--verde-osc); }
 .fotos-add button { font: inherit; font-size: 13px; font-weight: 700; border: 0; background: var(--azul-claro); color: var(--azul); border-radius: 8px; padding: 8px 6px; width: 48%; cursor: pointer; }
 .hh.alerta { background: var(--rojo-claro); color: var(--rojo); }
+
+/* ── Inspección de infraestructura ── */
+.mbtn.insp { grid-column: span 2; background: #0D5C8C; box-shadow: 0 3px 0 #083D5E; }
+.mbtn small { display: block; font-size: 12px; font-weight: 600; opacity: .9; }
+.q-resumen { position: sticky; top: 68px; z-index: 4; display: flex; gap: 8px; justify-content: center; margin: 0 0 10px; font-size: 13px; font-weight: 800; }
+.q-resumen span { padding: 4px 10px; border-radius: 999px; background: #fff; border: 1px solid var(--borde); }
+.q-resumen .c { color: var(--verde-osc); } .q-resumen .n { color: var(--rojo); } .q-resumen .a { color: var(--texto-2); }
+.q-cat { margin: 14px 4px 6px; font-size: 14px; font-weight: 800; color: var(--azul); text-transform: uppercase; letter-spacing: .5px; }
+.ii { background: #fff; border: 1px solid var(--borde); border-left: 6px solid var(--verde); border-radius: var(--radio); padding: 10px 12px; margin-bottom: 8px; }
+.ii.nc { border-left-color: var(--rojo); } .ii.na { border-left-color: #9AA5B4; }
+.ii-n { font-weight: 800; color: var(--azul); margin-bottom: 8px; }
+.seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 8px; }
+.seg button { font: inherit; font-size: 14px; font-weight: 800; padding: 10px 2px; border-radius: 9px; border: 2px solid var(--borde); background: #fff; color: var(--texto-2); }
+.seg button.on-c { background: var(--verde); border-color: var(--verde); color: #fff; }
+.seg button.on-n { background: var(--rojo); border-color: var(--rojo); color: #fff; }
+.seg button.on-a { background: #6B7686; border-color: #6B7686; color: #fff; }
+.ii-o { width: 100%; font: inherit; font-size: 16px; padding: 10px; border-radius: 9px; border: 2px solid var(--borde); margin-bottom: 8px; }
+.ii-o.invalido { border-color: var(--rojo); background: var(--rojo-claro); }

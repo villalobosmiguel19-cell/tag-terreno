@@ -32,7 +32,10 @@ const ENC_MOV = ['ID origen', 'Recepción', 'Recibido (servidor)', 'Fecha teléf
   'ID Plan Infra', 'Tag', 'Actividad', 'Datos', 'Fotos', 'Estado', 'Mensaje Plan Infra', 'Aplicado en', 'Actualizado', 'Dispositivo'];
 const ENC_FOT = ['ID foto', 'ID origen', 'Tag', 'Momento', 'Archivo Drive', 'Nombre', 'Bytes', 'Subida', 'Usuario', 'Miniatura'];
 const M = {}; ENC_MOV.forEach(function (n, i) { M[n] = i; });   // índice (0-based) por encabezado
-const TIPOS = ['foto', 'estado', 'cierre', 'nuevo', 'plan', 'estado_ot'];
+const TIPOS = ['foto', 'estado', 'cierre', 'nuevo', 'plan', 'estado_ot', 'inspeccion'];
+const H_INFRA = 'Infra';   // JSON publicado por Plan Infra para el módulo Inspección de infraestructura (plantas, zonas, checklist)
+const RESULTADOS_INSP = ['conforme', 'no_conforme', 'na'];
+const MAX_FOTOS_INSP = 60, MAX_ITEMS_INSP = 40;
 const H_PLAN = 'Planificacion';   // JSON de la planificación publicada por Plan Infra (en trozos de 40.000 caracteres)
 const RE_RECURSO = /^(usuario|contratista):\d+$|^planner:(interno|externo):\d+$/;
 const ESTADOS = { PEND: 'pendiente_aplicar', APL: 'aplicado', REC: 'rechazado' };
@@ -338,6 +341,7 @@ function publicarTags_(p) {
     reemplazar_(hoja_(H.TAGS), ENC_TAGS.length, filas);
     reemplazar_(hoja_(H.LIS), 2, lis);
     if (p.planificacion && typeof p.planificacion === 'object') guardarPlanificacion_(p.planificacion);
+    if (p.infra && typeof p.infra === 'object') guardarJson_(H_INFRA, p.infra);
     if (Array.isArray(p.arbol)) {
       const ss = SpreadsheetApp.openById(prop_('SHEET_ID'));
       const arb = asegurar_(ss, H.ARB, ENC_ARB);
@@ -407,22 +411,26 @@ function catalogo_(s) {
   tags.forEach(function (t) { t.fotos = fotos[t.tag] || 0; if (pend[t.tag]) t.movil = pend[t.tag]; });
   const sup = s.rol === 'supervisor';
   return { publicado: prop_('PUBLICADO') || '', tags: tags, listas: lis, nuevos: nuevos, arbol: arbol_(),
-    planificacion: sup ? planificacion_() : null, planes_pendientes: sup ? planesPend : [],
+    planificacion: sup ? planificacion_() : null, infra: leerJson_(H_INFRA), modulos: s.modulos || ['tag'], planes_pendientes: sup ? planesPend : [],
     sync: { pedido: prop_('SYNC_PEDIDO') || '', atendido: prop_('SYNC_ATENDIDO') || '', por: prop_('SYNC_POR') || '' },
     hoja: s.rol === 'supervisor' ? (prop_('HOJA_URL') || '') : '', usuario: s.u, nombre: s.nombre, rol: s.rol };
 }
 
-function guardarPlanificacion_(plan) {
+function guardarPlanificacion_(plan) { guardarJson_(H_PLAN, plan); }
+
+function guardarJson_(hojaNombre, plan) {
   const ss = SpreadsheetApp.openById(prop_('SHEET_ID'));
-  const sh = asegurar_(ss, H_PLAN, ['Parte', 'JSON']);
+  const sh = asegurar_(ss, hojaNombre, ['Parte', 'JSON']);
   sh.getRange('B:B').setNumberFormat('@');
   const txt = JSON.stringify(plan), filas = [];
   for (let i = 0; i < txt.length; i += 40000) filas.push([filas.length + 1, txt.substr(i, 40000)]);
   reemplazar_(sh, 2, filas);
 }
 
-function planificacion_() {
-  const sh = SpreadsheetApp.openById(prop_('SHEET_ID')).getSheetByName(H_PLAN);
+function planificacion_() { return leerJson_(H_PLAN); }
+
+function leerJson_(hojaNombre) {
+  const sh = SpreadsheetApp.openById(prop_('SHEET_ID')).getSheetByName(hojaNombre);
   if (!sh || sh.getLastRow() < 2) return null;
   const txt = sh.getRange(2, 2, sh.getLastRow() - 1, 1).getValues().map(function (r) { return String(r[0]); }).join('');
   try { return JSON.parse(txt); } catch (e) { return null; }
@@ -506,13 +514,14 @@ function registrar_(s, p) {
   const tipo = String(r.tipo || '');
   if (TIPOS.indexOf(tipo) === -1) throw falla_('Tipo de registro desconocido.');
   const fotos = (Array.isArray(r.fotos) ? r.fotos : []).map(String);
-  if (fotos.length > MAX_FOTOS_MOV) throw falla_('Máximo ' + MAX_FOTOS_MOV + ' fotos por registro.');
+  const maxFotos = tipo === 'inspeccion' ? MAX_FOTOS_INSP : MAX_FOTOS_MOV;
+  if (fotos.length > maxFotos) throw falla_('Máximo ' + maxFotos + ' fotos por registro.');
   fotos.forEach(function (id) { if (!filaFoto_(id)) throw falla_('Falta subir una foto. Se reintentará.', 'FOTO_PENDIENTE'); });
   const d = r.datos || {};
   let tag = String(r.tag || '').trim(), datos = {}, idPI = Number(r.id) || '', actividad = '';
   const fechaTel = fechaIso_(r.creado) || new Date();
 
-  if (tipo !== 'nuevo') {
+  if (tipo !== 'nuevo' && tipo !== 'inspeccion') {
     const t = tagsPublicados_().filter(function (x) { return x.tag === tag && (!idPI || x.id === idPI); })[0];
     if (!t) throw falla_('El TAG ' + tag + ' ya no está abierto en Plan Infra. Actualiza los datos.');
     idPI = t.id; actividad = t.actividad;
@@ -553,6 +562,21 @@ function registrar_(s, p) {
     const equipo = (Array.isArray(d.equipo) ? d.equipo : []).map(String).filter(function (k) { return RE_RECURSO.test(k); }).slice(0, 15);
     datos = { bloques: bloques, responsable: texto_(d.responsable, 120), equipo: equipo,
       equipo_nombres: (Array.isArray(d.equipo_nombres) ? d.equipo_nombres : []).map(function (n) { return texto_(n, 120); }).slice(0, 15) };
+  } else if (tipo === 'inspeccion') {
+    if ((s.modulos || ['tag']).indexOf('infra') === -1) throw falla_('Tu usuario no tiene el módulo de Inspección de infraestructura.', 'PERMISO');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(d.fecha || ''))) throw falla_('Fecha de inspección inválida.');
+    const items = (Array.isArray(d.items) ? d.items : []).slice(0, MAX_ITEMS_INSP).map(function (i) {
+      const res = String(i.r || ''), obs = texto_(i.o, 600);
+      if (RESULTADOS_INSP.indexOf(res) === -1) throw falla_('Resultado de ítem inválido.');
+      if (res === 'no_conforme' && !obs) throw falla_('«' + texto_(i.c, 60) + ' · ' + texto_(i.e, 60) + '»: la observación es obligatoria si es No conforme.');
+      const f = (Array.isArray(i.f) ? i.f : []).map(String).filter(function (x) { return fotos.indexOf(x) !== -1; }).slice(0, 8);
+      return { c: texto_(i.c, 60), e: texto_(i.e, 60), r: res, o: obs, f: f };
+    });
+    if (!items.length) throw falla_('La inspección no trae ítems.');
+    datos = { planta_id: /^\d+$/.test(String(d.planta_id || '')) ? Number(d.planta_id) : '', planta: texto_(d.planta, 120), zona: texto_(d.zona, 120),
+      fecha: String(d.fecha), hora: /^\d{2}:\d{2}$/.test(String(d.hora || '')) ? String(d.hora) : '', items: items };
+    tag = '';
+    actividad = 'Inspección de infraestructura · ' + (datos.zona || datos.planta || '');
   } else {    // nuevo
     const lev = /^\d{4}-\d{2}-\d{2}$/.test(String(d.levantamiento || '')) ? String(d.levantamiento) : Utilities.formatDate(fechaTel, Session.getScriptTimeZone(), 'yyyy-MM-dd');
     datos = { levantamiento: lev };

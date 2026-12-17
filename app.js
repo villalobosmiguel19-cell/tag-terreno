@@ -11,13 +11,13 @@
 (function () {
   'use strict';
 
-  const VERSION = 'tt-v5';
+  const VERSION = 'tt-v6';
   const API = (window.TT_CONFIG || {}).API_URL || '';
-  const K = { ses: 'tt_sesion', cat: 'tt_catalogo', cola: 'tt_cola', disp: 'tt_dispositivo', ult: 'tt_ultimo_usuario', hist: 'tt_historial_', bor: 'tt_borrador_nuevo', vista: 'tt_vista_lista', abiertos: 'tt_arbol_abiertos' };
+  const K = { ses: 'tt_sesion', cat: 'tt_catalogo', cola: 'tt_cola', disp: 'tt_dispositivo', ult: 'tt_ultimo_usuario', hist: 'tt_historial_', bor: 'tt_borrador_nuevo', vista: 'tt_vista_lista', abiertos: 'tt_arbol_abiertos', insp: 'tt_inspeccion_borrador' };
   const $ = (id) => document.getElementById(id);
   const st = { sesion: null, cat: null, tag: null, sinc: false, filtro: { st: 'ot', q: '', estado: '', crit: '' }, pagina: 60,
     fotosCierre: [], fotosNuevo: [], fotosTag: [], fotosServidor: {}, vista: 'arbol', abiertos: new Set(), plan: { tab: 'semana', dia: '' }, pr: null };
-  const TIPO_TXT = { foto: 'Fotos', estado: 'En Proceso', cierre: 'Cierre', nuevo: 'Nuevo TAG', plan: 'Programación', estado_ot: 'Cambio de estado' };
+  const TIPO_TXT = { foto: 'Fotos', estado: 'En Proceso', cierre: 'Cierre', nuevo: 'Nuevo TAG', plan: 'Programación', estado_ot: 'Cambio de estado', inspeccion: 'Inspección infraestructura' };
   const EST_TXT = {
     guardado: ['Guardado en el teléfono', 'pend'], pendiente: ['Pendiente de envío', 'pend'],
     pendiente_aplicar: ['Recibido por Google · por aplicar en Plan Infra', 'pend'],
@@ -137,6 +137,7 @@
     if (vista === 'lista') pintarLista();
     if (vista === 'nuevo') abrirNuevo();
     if (vista === 'plan') { if (!st.plan.dia) st.plan.dia = hoyIso(); pintarPlan(); }
+    if (vista === 'inspeccion') abrirInsp();
     if (vista === 'historial') cargarHistorial();
     if (vista === 'pendientes') pintarPendientes();
     if (vista === 'cuenta') { $('u-usuario').textContent = st.sesion ? st.sesion.usuario : ''; $('u-disp').textContent = dispositivo(); }
@@ -192,7 +193,11 @@
   async function cargarCatalogo() {
     try {
       const r = await api('catalogo', {});
-      if (r.ok) { st.cat = r.catalogo; st.nombresArbol = null; guardar(K.cat, st.cat); return true; }
+      if (r.ok) {
+        st.cat = r.catalogo; st.nombresArbol = null; guardar(K.cat, st.cat);
+        if (st.cat.modulos && st.sesion) { st.sesion.modulos = st.cat.modulos; guardar(K.ses, st.sesion); }   // módulos nuevos sin volver a ingresar
+        return true;
+      }
       estado('x-estado', 'error', r.error || 'No se pudieron obtener los TAG.');
     } catch (e) { st.cat = st.cat || leer(K.cat, null); }
     return false;
@@ -209,6 +214,7 @@
     $('i-datos').textContent = st.cat ? 'Datos de Plan Infra al ' + String(st.cat.publicado || '—').replace('T', ' ') + ' · ' + tags().length + ' TAG abiertos'
       : 'Sin datos todavía. Toca «Actualizar datos» con conexión.';
     const h = $('i-hoja'); if (st.cat && st.cat.hoja) { h.href = st.cat.hoja; h.classList.remove('oculto'); } else h.classList.add('oculto');
+    const bq = leer(K.insp, null); $('i-insp-res').textContent = bq && bq.uid === st.sesion.usuario ? 'Borrador en curso' : '';
     const p = misPendientes().length; $('i-pend').textContent = p ? String(p) : '';
     document.querySelectorAll('[data-modulo]').forEach((m) => { m.hidden = (st.sesion.modulos || ['tag']).indexOf(m.dataset.modulo) === -1; });
     const ip = $('i-plan'); ip.classList.toggle('oculto', !(esSup() && planif()));
@@ -770,6 +776,104 @@
     $('x-programar').textContent = fr.length || programada ? 'REPROGRAMAR' : 'PROGRAMAR';
   }
 
+  // ── Inspección de infraestructura (mismo checklist de /auditorias; cada «No conforme» genera un hallazgo en Plan Infra) ──
+  const INFRA_BASE = { plantas: [], zonas: ['Planta de Masas', 'Planta de Carnes'], checklist: [
+    { c: 'Pisos', e: ['Estructura', 'Sellos', 'Pintura (demarcación)', 'Zócalos'] },
+    { c: 'Desagües', e: ['Tapa/Rejilla', 'Canastillo', 'Estructura', 'Sellos'] },
+    { c: 'Paredes/Paneles', e: ['Estructura', 'Sellos (Termopanel)', 'Ventanas', 'Pintura'] },
+    { c: 'Puertas/Accesos', e: ['Estructura', 'Manillas', 'Gomas', 'Brazo hidráulico', 'Burletes (por plagas)'] },
+    { c: 'Techos', e: ['Estructura', 'Pintura', 'Luminarias'] }] };
+  const RES_TXT = { conforme: 'Conforme', no_conforme: 'No conforme', na: 'No aplica' };
+  const infra = () => Object.assign({}, INFRA_BASE, (st.cat && st.cat.infra) || {});
+  /** Etiqueta del registro en las listas: el TAG, o «Infraestructura» para una inspección. */
+  const etq = (x) => x.tipo === 'inspeccion' ? 'Infraestructura' : x.tag;
+  function nuevaInsp() {
+    const inf = infra(), items = [];
+    inf.checklist.forEach((g) => g.e.forEach((e) => items.push({ c: g.c, e: e, r: 'conforme', o: '', f: [] })));
+    return { uid: st.sesion.usuario, planta_id: inf.plantas.length === 1 ? String(inf.plantas[0].id) : '', zona: '', fecha: hoyIso(), hora: ahoraIso().slice(11, 16), items: items };
+  }
+  function guardarInsp() { if (st.insp) guardar(K.insp, st.insp); }
+  function abrirInsp() {
+    const b = leer(K.insp, null);
+    st.insp = b && b.uid === st.sesion.usuario && Array.isArray(b.items) ? b : nuevaInsp();
+    const inf = infra(), q = st.insp;
+    $('q-planta-c').hidden = !inf.plantas.length;
+    $('q-planta').innerHTML = '<option value="">—</option>' + inf.plantas.map((p) => '<option value="' + esc(p.id) + '">' + esc(p.n) + '</option>').join('');
+    $('q-planta').value = q.planta_id;
+    llenarSelect('q-zona', inf.zonas, q.zona, true);
+    $('q-zona').value = q.zona; $('q-fecha').value = q.fecha; $('q-fecha').max = hoyIso(); $('q-hora').value = q.hora;
+    $('q-auditor').textContent = st.sesion.nombre;
+    estado('q-estado', '');
+    pintarInsp();
+  }
+  function htmlItemInsp(it, i) {
+    return '<div class="ii-n">' + esc(it.e) + '</div><div class="seg">' + ['conforme', 'no_conforme', 'na'].map((r) =>
+      '<button type="button" data-r="' + r + '" class="' + (it.r === r ? 'on-' + (r === 'conforme' ? 'c' : r === 'na' ? 'a' : 'n') : '') + '">' + RES_TXT[r] + '</button>').join('') + '</div>' +
+      '<input class="ii-o" type="text" maxlength="600" placeholder="' + (it.r === 'no_conforme' ? 'Observación OBLIGATORIA' : 'Observación (opcional)') + '" value="' + esc(it.o) + '">' +
+      '<div class="fotos" id="ifo-' + i + '"></div>';
+  }
+  function enlazarItemInsp(i) {
+    const caja = $('ii-' + i), it = st.insp.items[i];
+    caja.className = 'ii' + (it.r === 'no_conforme' ? ' nc' : it.r === 'na' ? ' na' : '');
+    caja.querySelectorAll('[data-r]').forEach((b) => b.addEventListener('click', () => {
+      it.r = b.dataset.r; guardarInsp(); caja.innerHTML = htmlItemInsp(it, i); enlazarItemInsp(i); resumenInsp();
+      if (it.r === 'no_conforme' && !it.o) caja.querySelector('.ii-o').focus();
+    }));
+    const o = caja.querySelector('.ii-o');
+    o.addEventListener('input', () => { it.o = o.value; o.classList.remove('invalido'); guardarInsp(); });
+    pintarSelector('ifo-' + i, it.f, 'otro', 'Evidencia', 'q-estado', guardarInsp);
+  }
+  function resumenInsp() {
+    const n = { conforme: 0, no_conforme: 0, na: 0 };
+    st.insp.items.forEach((it) => { n[it.r]++; });
+    $('q-resumen').innerHTML = '<span class="c">✔ ' + n.conforme + '</span><span class="n">✖ ' + n.no_conforme + '</span><span class="a">– ' + n.na + '</span>';
+  }
+  function pintarInsp() {
+    let cat = '', html = '';
+    st.insp.items.forEach((it, i) => {
+      if (it.c !== cat) { cat = it.c; html += '<div class="q-cat">' + esc(cat) + '</div>'; }
+      html += '<div class="ii" id="ii-' + i + '">' + htmlItemInsp(it, i) + '</div>';
+    });
+    $('q-lista').innerHTML = html;
+    st.insp.items.forEach((it, i) => enlazarItemInsp(i));
+    resumenInsp();
+  }
+  function leerCabeceraInsp() {
+    const q = st.insp;
+    q.planta_id = $('q-planta').value; q.zona = $('q-zona').value; q.fecha = $('q-fecha').value; q.hora = $('q-hora').value;
+    guardarInsp();
+  }
+  function enviarInsp() {
+    leerCabeceraInsp();
+    const q = st.insp, inf = infra();
+    if (inf.plantas.length && !q.planta_id) { estado('q-estado', 'error', 'Elige la planta.'); $('q-planta').scrollIntoView(); return; }
+    if (!q.zona) { estado('q-estado', 'error', 'Elige la zona / sector.'); $('q-zona').scrollIntoView(); return; }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(q.fecha)) { estado('q-estado', 'error', 'Indica la fecha.'); return; }
+    document.querySelectorAll('.ii-o.invalido').forEach((e) => e.classList.remove('invalido'));
+    const falta = q.items.map((it, i) => (it.r === 'no_conforme' && !it.o.trim()) ? i : -1).filter((i) => i >= 0);
+    if (falta.length) {
+      falta.forEach((i) => $('ii-' + i).querySelector('.ii-o').classList.add('invalido'));
+      estado('q-estado', 'error', falta.length + ' ítem(s) No conforme sin observación.', 'La observación es obligatoria (marcadas en rojo).');
+      $('ii-' + falta[0]).scrollIntoView({ block: 'center' }); return;
+    }
+    const nc = q.items.filter((it) => it.r === 'no_conforme').length;
+    if (!confirm('¿Enviar la inspección? ' + nc + ' ítem(s) No conforme generarán hallazgo en Plan Infra.')) return;
+    const fotos = []; q.items.forEach((it) => it.f.forEach((f) => fotos.push(f)));
+    const pl = inf.plantas.find((p) => String(p.id) === String(q.planta_id));
+    const datos = { planta_id: q.planta_id ? Number(q.planta_id) : '', planta: pl ? pl.n : '', zona: q.zona, fecha: q.fecha, hora: q.hora,
+      items: q.items.map((it) => ({ c: it.c, e: it.e, r: it.r, o: it.o.trim(), f: it.f.map((f) => f.foto_id) })) };
+    const ok = encolar('inspeccion', { tag: 'INFRA', id: null, actividad: 'Inspección de infraestructura · ' + q.zona }, datos, fotos);
+    st.insp = null; borrar(K.insp);
+    ir('inicio');
+    $('i-datos').textContent = 'Inspección guardada ✔ ' + (navigator.onLine ? 'Se está enviando.' : 'Se enviará al volver la señal.') + ' Mírala en «Mis registros».';
+    if (!ok) alert('Atención: el teléfono casi no tiene espacio; revisa «Pendientes de envío».');
+  }
+  function descartarInsp() {
+    if (!confirm('¿Descartar el borrador de la inspección (resultados y fotos)? No se puede deshacer.')) return;
+    (st.insp ? st.insp.items : []).forEach((it) => it.f.forEach((f) => fotoBorrar(f.foto_id)));
+    st.insp = null; borrar(K.insp); abrirInsp();
+  }
+
   // ── Cola local y sincronización ──
   function misPendientes() { return st.sesion ? leer(K.cola, []).filter((x) => x.uid === st.sesion.usuario) : []; }
   function actualizarItem(id, cambios) {
@@ -828,7 +932,7 @@
     const mios = misPendientes();
     $('p-lista').innerHTML = mios.length ? mios.map((x) => {
       const e = EST_TXT[x.estado] || EST_TXT.pendiente;
-      return '<div class="item ' + e[1] + '"><span class="t">' + esc(TIPO_TXT[x.tipo]) + ' · ' + esc(x.tag) + (x.tipo === 'nuevo' ? ' (propuesto)' : '') + '</span><br>' +
+      return '<div class="item ' + e[1] + '"><span class="t">' + esc(TIPO_TXT[x.tipo]) + ' · ' + esc(etq(x)) + (x.tipo === 'nuevo' ? ' (propuesto)' : '') + '</span><br>' +
         '<span class="s">' + esc(fechaCorta(x.creado) + ' ' + x.creado.slice(11, 16)) + ' · ' + x.fotos.length + ' foto(s) · <b>' + esc(e[0]) + '</b>' +
         (x.error ? '<br>' + esc(x.error) : '') + '</span>' +
         (x.estado === 'rechazado_google' || x.error.indexOf('ya no está en el teléfono') !== -1 ? '<br><button type="button" class="enlace" data-descartar="' + esc(x.origen_id) + '">Descartar</button>' : '') + '</div>';
@@ -857,7 +961,7 @@
     const todo = locales.concat(lista || []);
     $('h-lista').innerHTML = todo.length ? todo.map((m) => {
       const e = EST_TXT[m.estado] || [m.estado, ''];
-      return '<div class="item ' + e[1] + '"><span class="t">' + esc(TIPO_TXT[m.tipo] || m.tipo) + ' · ' + esc(m.tag) + '</span>' + (m.recepcion ? ' <span class="s">' + esc(m.recepcion) + '</span>' : '') +
+      return '<div class="item ' + e[1] + '"><span class="t">' + esc(TIPO_TXT[m.tipo] || m.tipo) + ' · ' + esc(etq(m)) + '</span>' + (m.recepcion ? ' <span class="s">' + esc(m.recepcion) + '</span>' : '') +
         '<br><span class="s">' + esc(m.actividad) + '<br>' + esc(m.recibido) + ' · ' + (m.fotos || []).length + ' foto(s)<br><b>' + esc(e[0]) + '</b>' +
         (m.mensaje ? ' · ' + esc(m.mensaje) : '') + '</span></div>';
     }).join('') : '<p class="nota">Aún no envías registros.</p>';
@@ -895,6 +999,9 @@
     $('t-mas').addEventListener('click', () => { st.pagina += 60; pintarLista(); });
     st.vista = leer(K.vista, 'arbol') === 'lista' ? 'lista' : 'arbol'; st.abiertos = new Set(leer(K.abiertos, []));
     document.querySelectorAll('#t-vista button').forEach((b) => b.addEventListener('click', () => { st.vista = b.dataset.vista; guardar(K.vista, st.vista); pintarLista(); }));
+    ['q-planta', 'q-zona', 'q-fecha', 'q-hora'].forEach((id) => $(id).addEventListener('change', leerCabeceraInsp));
+    $('q-enviar').addEventListener('click', enviarInsp);
+    $('q-descartar').addEventListener('click', descartarInsp);
     $('x-proceso').addEventListener('click', marcarProceso);
     $('x-volver').addEventListener('click', () => ir(st.volverPlan ? 'plan' : 'lista'));
     $('x-programar').addEventListener('click', () => { st.prVolver = 'detalle'; abrirProgramar(st.tag); });

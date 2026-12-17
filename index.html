@@ -73,6 +73,10 @@
         <button class="mbtn sec" id="b-actualizar" type="button"><span class="ico">↻</span>Sincronizar</button>
         <a id="i-hoja" class="mbtn sec oculto" target="_blank" rel="noopener"><span class="ico">▦</span>Abrir hoja de cálculo</a>
       </div>
+      <!-- Módulo 2: Inspección de infraestructura -->
+      <div class="menu" data-modulo="infra">
+        <button class="mbtn insp" data-ir="inspeccion" type="button"><span class="ico">🏗</span>Inspección de infraestructura<small id="i-insp-res"></small></button>
+      </div>
       <p id="i-datos" class="nota" style="text-align:center;margin-top:6px"></p>
       <button id="b-salir" class="boton secundario" type="button">Cerrar sesión</button>
     </section>
@@ -234,6 +238,29 @@
         <button class="boton" type="submit">GUARDAR TAG</button>
         <div id="n-estado" class="estado"></div>
       </form>
+    </section>
+
+    <!-- Inspección de infraestructura (checklist de /auditorias) -->
+    <section id="v-inspeccion" class="vista" hidden>
+      <button class="volver" data-ir="inicio" type="button">‹ Inicio</button>
+      <form id="f-insp" class="tarjeta" autocomplete="off" novalidate>
+        <h1>Inspección de infraestructura</h1>
+        <p class="nota">Revisa cada elemento. <b>No conforme</b> exige observación y genera un hallazgo en Plan Infra. El borrador se guarda solo en el teléfono.</p>
+        <div class="campo" id="q-planta-c"><label for="q-planta">Planta</label><select id="q-planta"></select></div>
+        <div class="campo"><label for="q-zona">Zona / sector</label><select id="q-zona"></select></div>
+        <div class="dos">
+          <div class="campo"><label for="q-fecha">Fecha</label><input id="q-fecha" type="date"></div>
+          <div class="campo"><label for="q-hora">Hora</label><input id="q-hora" type="time"></div>
+        </div>
+        <p class="nota" style="margin:0">Auditor: <b id="q-auditor"></b></p>
+      </form>
+      <div id="q-resumen" class="q-resumen"></div>
+      <div id="q-lista"></div>
+      <div class="tarjeta">
+        <div id="q-estado" class="estado"></div>
+        <button class="boton" id="q-enviar" type="button">ENVIAR INSPECCIÓN</button>
+        <button class="boton secundario" id="q-descartar" type="button">Descartar borrador</button>
+      </div>
     </section>
 
     <!-- Mis registros -->
