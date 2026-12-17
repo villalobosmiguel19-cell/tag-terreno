@@ -18,7 +18,7 @@ const ARCHIVO = 'GAS_TAG_Terreno';
 const CARPETA_FOTOS = 'TAG_TERRENO_FOTOS';
 const H = { USU: 'Usuarios', TAGS: 'Tags', LIS: 'Listas', ARB: 'Arbol', MOV: 'Movimientos', FOT: 'Fotos', SYNC: 'Sincronizacion',
   ERR: 'Errores', AUD: 'Auditoria' };
-const ENC_ARB = ['Clave', 'Padre', 'Nombre', 'Nivel'];   // árbol de Ubicaciones de Plan Infra (el mismo de la lista de OT)
+const ENC_ARB = ['Clave', 'Padre', 'Nombre', 'Nivel', 'Fotos'];   // árbol de Ubicaciones de Plan Infra (el mismo de la lista de OT)
 const ENC_USU = ['UID', 'Usuario', 'Nombre', 'Rol', 'Activo', 'Módulos', 'Clave inicial emitida'];
 // Campos de un TAG (mismo nombre que en la bandeja de levantamientos de Plan Infra)
 const CAMPOS_TAG = ['id', 'sp_id', 'tag', 'actividad', 'observacion', 'planta', 'zona', 'ubicacion', 'sub_ubicacion',
@@ -32,7 +32,12 @@ const ENC_MOV = ['ID origen', 'Recepción', 'Recibido (servidor)', 'Fecha teléf
   'ID Plan Infra', 'Tag', 'Actividad', 'Datos', 'Fotos', 'Estado', 'Mensaje Plan Infra', 'Aplicado en', 'Actualizado', 'Dispositivo'];
 const ENC_FOT = ['ID foto', 'ID origen', 'Tag', 'Momento', 'Archivo Drive', 'Nombre', 'Bytes', 'Subida', 'Usuario', 'Miniatura'];
 const M = {}; ENC_MOV.forEach(function (n, i) { M[n] = i; });   // índice (0-based) por encabezado
-const TIPOS = ['foto', 'estado', 'cierre', 'nuevo', 'plan', 'estado_ot', 'inspeccion'];
+const TIPOS = ['foto', 'estado', 'cierre', 'nuevo', 'plan', 'estado_ot', 'inspeccion', 'ubic_nueva', 'ubic_editar', 'ubic_foto', 'ubic_foto_quitar'];
+const H_FUB = 'FotosUbic';   // miniaturas de las fotos de cada ubicación (las publica Plan Infra cuando cambian)
+const ENC_FUB = ['Clave', 'ID adjunto', 'Mini'];
+const RE_UKEY = /^(plant|area|sector|subsector|location):\d+$/;
+const RE_UNUEVO = /^nuevo:[A-Za-z0-9-]{16,64}$/;
+const MAX_FOTOS_UBIC = 8;
 const H_INFRA = 'Infra';   // JSON publicado por Plan Infra para el módulo Inspección de infraestructura (plantas, zonas, checklist)
 const RESULTADOS_INSP = ['conforme', 'no_conforme', 'na'];
 const MAX_FOTOS_INSP = 60, MAX_ITEMS_INSP = 40;
@@ -61,6 +66,7 @@ function configurar() {
   asegurar_(ss, H.TAGS, ENC_TAGS).getRange('A:C').setNumberFormat('@');
   asegurar_(ss, H.LIS, ['Lista', 'Valor']).getRange('A:B').setNumberFormat('@');
   asegurar_(ss, H.ARB, ENC_ARB).getRange('A:D').setNumberFormat('@');
+  asegurar_(ss, H_FUB, ENC_FUB).getRange('A:B').setNumberFormat('@');
   const mov = asegurar_(ss, H.MOV, ENC_MOV);
   mov.getRange('A:B').setNumberFormat('@'); mov.getRange('I:I').setNumberFormat('@');
   asegurar_(ss, H.FOT, ENC_FOT).getRange('A:C').setNumberFormat('@');
@@ -147,6 +153,7 @@ function despachar_(p) {
     case 'subirFoto': return subirFoto_(s, p);
     case 'registrar': return registrar_(s, p);
     case 'fotosTag': return { ok: true, fotos: fotosTag_(p.tag) };
+    case 'fotosUbic': return { ok: true, fotos: fotosUbic_(p.k) };
     case 'verFoto': return { ok: true, foto: fotoCompleta_(p.foto_id) };
     case 'historial': return historial_(s);
     case 'salir':
@@ -346,8 +353,15 @@ function publicarTags_(p) {
       const ss = SpreadsheetApp.openById(prop_('SHEET_ID'));
       const arb = asegurar_(ss, H.ARB, ENC_ARB);
       arb.getRange('A:D').setNumberFormat('@');
+      arb.getRange(1, 1, 1, ENC_ARB.length).setValues([ENC_ARB]);
       reemplazar_(arb, ENC_ARB.length, p.arbol.map(function (n) {
-        return [texto_(n.k, 30), texto_(n.p, 30), txt_(texto_(n.n, 120)), texto_(n.l, 12)]; }));
+        return [texto_(n.k, 30), texto_(n.p, 30), txt_(texto_(n.n, 120)), texto_(n.l, 12), Number(n.f) || 0]; }));
+    }
+    if (Array.isArray(p.fotos_ubic)) {
+      const ss2 = SpreadsheetApp.openById(prop_('SHEET_ID'));
+      const fu = asegurar_(ss2, H_FUB, ENC_FUB); fu.getRange('A:B').setNumberFormat('@');
+      reemplazar_(fu, ENC_FUB.length, p.fotos_ubic.filter(function (f) { return RE_UKEY.test(String(f.k)) && /^data:image\/jpeg;base64,[A-Za-z0-9+\/=]+$/.test(String(f.mini || '')) && String(f.mini).length < 45000; })
+        .map(function (f) { return [String(f.k), String(Number(f.id) || ''), String(f.mini)]; }));
     }
     PropertiesService.getScriptProperties().setProperty('PUBLICADO', texto_(p.publicado, 25));
     SpreadsheetApp.flush();
@@ -393,13 +407,14 @@ function catalogo_(s) {
   const tags = tagsPublicados_();
   const lis = listas_();
   const mov = hoja_(H.MOV).getDataRange().getValues();
-  const pend = {}, nuevos = [], planesPend = [];
+  const pend = {}, nuevos = [], planesPend = [], ubicPend = [];
   for (let i = 1; i < mov.length; i++) {
     const f = mov[i];
     if (String(f[M['Estado']]) !== ESTADOS.PEND) continue;
     const tag = String(f[M['Tag']]);
     if (RE_TAG.test(tag)) lis.usados.push(tag);
     const tipo = String(f[M['Tipo']]);
+    if (tipo.indexOf('ubic_') === 0) { ubicPend.push(movimiento_(f)); continue; }
     if (tipo === 'nuevo') { nuevos.push(movimiento_(f)); continue; }
     if (tipo === 'plan') { planesPend.push(movimiento_(f)); continue; }
     if (tipo === 'cierre' || tipo === 'estado' || tipo === 'estado_ot') {
@@ -411,7 +426,7 @@ function catalogo_(s) {
   tags.forEach(function (t) { t.fotos = fotos[t.tag] || 0; if (pend[t.tag]) t.movil = pend[t.tag]; });
   const sup = s.rol === 'supervisor';
   return { publicado: prop_('PUBLICADO') || '', tags: tags, listas: lis, nuevos: nuevos, arbol: arbol_(),
-    planificacion: sup ? planificacion_() : null, infra: leerJson_(H_INFRA), modulos: s.modulos || ['tag'], planes_pendientes: sup ? planesPend : [],
+    planificacion: sup ? planificacion_() : null, infra: leerJson_(H_INFRA), modulos: s.modulos || ['tag'], planes_pendientes: sup ? planesPend : [], ubic_pendientes: ubicPend,
     sync: { pedido: prop_('SYNC_PEDIDO') || '', atendido: prop_('SYNC_ATENDIDO') || '', por: prop_('SYNC_POR') || '' },
     hoja: s.rol === 'supervisor' ? (prop_('HOJA_URL') || '') : '', usuario: s.u, nombre: s.nombre, rol: s.rol };
 }
@@ -439,9 +454,9 @@ function leerJson_(hojaNombre) {
 function arbol_() {
   const sh = SpreadsheetApp.openById(prop_('SHEET_ID')).getSheetByName(H.ARB);
   if (!sh || sh.getLastRow() < 2) return [];
-  return sh.getRange(2, 1, sh.getLastRow() - 1, ENC_ARB.length).getValues()
+  return sh.getRange(2, 1, sh.getLastRow() - 1, Math.min(ENC_ARB.length, sh.getLastColumn())).getValues()
     .filter(function (r) { return r[0]; })
-    .map(function (r) { return { k: String(r[0]), p: String(r[1]), n: String(r[2]), l: String(r[3]) }; });
+    .map(function (r) { return { k: String(r[0]), p: String(r[1]), n: String(r[2]), l: String(r[3]), f: Number(r[4]) || 0 }; });
 }
 
 function conteoFotos_() {
@@ -462,6 +477,7 @@ function subirFoto_(s, p) {
   if (!/^data:image\/jpeg;base64,[A-Za-z0-9+\/=]+$/.test(mini) || mini.length > MAX_MINI) throw falla_('Miniatura inválida.');
   if (!/^[A-Za-z0-9+\/=]+$/.test(datos)) throw falla_('Formato de foto inválido.');
   const tag = String(p.tag || '').trim();
+  const claveOk = RE_TAG.test(tag) || RE_UKEY.test(tag) || RE_UNUEVO.test(tag);
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(20000)) throw falla_('Servidor ocupado. Se reintentará.', 'OCUPADO');
   try {
@@ -469,10 +485,10 @@ function subirFoto_(s, p) {
     const enc = sh.getRange('A:A').createTextFinder(id).matchEntireCell(true).findNext();
     if (enc) return { ok: true, duplicado: true, foto_id: id };
     const bytes = Utilities.base64Decode(datos);
-    const nombre = (RE_TAG.test(tag) ? tag : 'NUEVO') + '_' + Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyyMMdd_HHmmss') +
+    const nombre = (RE_TAG.test(tag) ? tag : claveOk ? tag.replace(/[^A-Za-z0-9-]+/g, '_').slice(0, 30) : 'NUEVO') + '_' + Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyyMMdd_HHmmss') +
       '_[' + (momento === 'antes' ? 'Antes' : momento === 'despues' ? 'Despues' : 'Otro') + ']_' + id.slice(0, 8) + '.jpg';
     const archivo = DriveApp.getFolderById(prop_('FOLDER_ID')).createFile(Utilities.newBlob(bytes, 'image/jpeg', nombre));
-    sh.appendRow([id, origen, RE_TAG.test(tag) ? tag : '', momento, archivo.getId(), nombre, bytes.length, new Date(), s.u, mini]);
+    sh.appendRow([id, origen, claveOk ? tag : '', momento, archivo.getId(), nombre, bytes.length, new Date(), s.u, mini]);
     SpreadsheetApp.flush();
     return { ok: true, duplicado: false, foto_id: id };
   } finally { lock.releaseLock(); }
@@ -497,6 +513,30 @@ function fotosTag_(tag) {
   return out;
 }
 
+/** Fotos de una ubicación: las de Plan Infra (miniaturas publicadas) y las subidas desde la app que aún no se aplican. */
+function fotosUbic_(k) {
+  k = String(k || '');
+  if (!RE_UKEY.test(k) && !RE_UNUEVO.test(k)) throw falla_('Ubicación inválida.');
+  const out = [];
+  const fu = SpreadsheetApp.openById(prop_('SHEET_ID')).getSheetByName(H_FUB);
+  if (fu && fu.getLastRow() > 1) {
+    fu.getRange(2, 1, fu.getLastRow() - 1, 3).getValues().forEach(function (r) {
+      if (String(r[0]) === k) out.push({ adj: Number(r[1]) || 0, mini: String(r[2]), estado: 'plan_infra' });
+    });
+  }
+  const mov = hoja_(H.MOV).getDataRange().getValues(), ids = {};
+  for (let i = 1; i < mov.length; i++) {
+    const f = mov[i];
+    if (String(f[M['Estado']]) !== ESTADOS.PEND || String(f[M['Tipo']]) !== 'ubic_foto') continue;
+    String(f[M['Fotos']] || '').split(',').forEach(function (x) { if (x) ids[x] = true; });
+  }
+  const v = hoja_(H.FOT).getDataRange().getValues();
+  for (let i = v.length - 1; i >= 1; i--) {
+    if (String(v[i][2]) === k && ids[String(v[i][0])]) out.push({ foto_id: String(v[i][0]), mini: String(v[i][9]), estado: 'por_aplicar', usuario: String(v[i][8]) });
+  }
+  return out;
+}
+
 function fotoCompleta_(id) {
   const f = filaFoto_(id);
   if (!f) throw falla_('La foto no existe.');
@@ -515,13 +555,14 @@ function registrar_(s, p) {
   if (TIPOS.indexOf(tipo) === -1) throw falla_('Tipo de registro desconocido.');
   const fotos = (Array.isArray(r.fotos) ? r.fotos : []).map(String);
   const maxFotos = tipo === 'inspeccion' ? MAX_FOTOS_INSP : MAX_FOTOS_MOV;
+  const esUbic = tipo.indexOf('ubic_') === 0;
   if (fotos.length > maxFotos) throw falla_('Máximo ' + maxFotos + ' fotos por registro.');
   fotos.forEach(function (id) { if (!filaFoto_(id)) throw falla_('Falta subir una foto. Se reintentará.', 'FOTO_PENDIENTE'); });
   const d = r.datos || {};
   let tag = String(r.tag || '').trim(), datos = {}, idPI = Number(r.id) || '', actividad = '';
   const fechaTel = fechaIso_(r.creado) || new Date();
 
-  if (tipo !== 'nuevo' && tipo !== 'inspeccion') {
+  if (tipo !== 'nuevo' && tipo !== 'inspeccion' && !esUbic) {
     const t = tagsPublicados_().filter(function (x) { return x.tag === tag && (!idPI || x.id === idPI); })[0];
     if (!t) throw falla_('El TAG ' + tag + ' ya no está abierto en Plan Infra. Actualiza los datos.');
     idPI = t.id; actividad = t.actividad;
@@ -562,6 +603,32 @@ function registrar_(s, p) {
     const equipo = (Array.isArray(d.equipo) ? d.equipo : []).map(String).filter(function (k) { return RE_RECURSO.test(k); }).slice(0, 15);
     datos = { bloques: bloques, responsable: texto_(d.responsable, 120), equipo: equipo,
       equipo_nombres: (Array.isArray(d.equipo_nombres) ? d.equipo_nombres : []).map(function (n) { return texto_(n, 120); }).slice(0, 15) };
+  } else if (esUbic) {
+    if ((s.modulos || ['tag']).indexOf('ubic') === -1) throw falla_('Tu usuario no tiene el módulo de Ubicaciones.', 'PERMISO');
+    const claveOk = function (x) { return RE_UKEY.test(String(x || '')) || RE_UNUEVO.test(String(x || '')); };
+    tag = '';
+    if (tipo === 'ubic_foto') {
+      if (!claveOk(d.k)) throw falla_('Ubicación inválida.');
+      if (!fotos.length || fotos.length > MAX_FOTOS_UBIC) throw falla_('Agrega entre 1 y ' + MAX_FOTOS_UBIC + ' fotos.');
+      datos = { k: String(d.k), nombre: texto_(d.nombre, 120) };
+    } else {
+      if (s.rol !== 'supervisor') throw falla_('Solo un supervisor puede crear o modificar ubicaciones.', 'PERMISO');
+      if (tipo === 'ubic_nueva') {
+        if (!claveOk(d.padre) || /^location:/.test(String(d.padre))) throw falla_('Ubicación de origen inválida.');
+        const nombre = texto_(d.nombre, 120);
+        if (!nombre) throw falla_('El nombre es obligatorio.');
+        datos = { padre: String(d.padre), nombre: nombre, descripcion: texto_(d.descripcion, 300) };
+      } else if (tipo === 'ubic_editar') {
+        const nombre = texto_(d.nombre, 120);
+        if (!claveOk(d.k) || /^plant:/.test(String(d.k))) throw falla_('Ubicación inválida.');
+        if (!nombre) throw falla_('El nombre es obligatorio.');
+        datos = { k: String(d.k), nombre: nombre, descripcion: texto_(d.descripcion, 300) };
+      } else {    // ubic_foto_quitar
+        if (!claveOk(d.k) || !(Number(d.adj) > 0)) throw falla_('Foto inválida.');
+        datos = { k: String(d.k), adj: Number(d.adj) };
+      }
+    }
+    actividad = 'Ubicación · ' + (datos.nombre || datos.k || datos.padre || '');
   } else if (tipo === 'inspeccion') {
     if ((s.modulos || ['tag']).indexOf('infra') === -1) throw falla_('Tu usuario no tiene el módulo de Inspección de infraestructura.', 'PERMISO');
     if (!/^\d{4}-\d{2}-\d{2}$/.test(String(d.fecha || ''))) throw falla_('Fecha de inspección inválida.');
@@ -607,7 +674,7 @@ function registrar_(s, p) {
       txt_(JSON.stringify(datos)), fotos.join(','), ESTADOS.PEND, '', '', ahora, txt_(texto_(r.dispositivo || s.disp, 40))]);
     if (fotos.length) {             // las fotos quedan asociadas al TAG (en un nuevo, al número asignado)
       const fs = hoja_(H.FOT);
-      fotos.forEach(function (id) { const f = filaFoto_(id); if (f) fs.getRange(f.fila, 3).setValue(tag); });
+      fotos.forEach(function (id) { const f = filaFoto_(id); if (f) fs.getRange(f.fila, 3).setValue(tipo === 'ubic_foto' ? datos.k : tag); });
     }
     SpreadsheetApp.flush();
     auditar_(s.u, 'Registro ' + tipo, recepcion + ' · TAG ' + tag);

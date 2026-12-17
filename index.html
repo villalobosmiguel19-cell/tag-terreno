@@ -77,6 +77,10 @@
       <div class="menu" data-modulo="infra">
         <button class="mbtn insp" data-ir="inspeccion" type="button"><span class="ico">🏗</span>Inspección de infraestructura<small id="i-insp-res"></small></button>
       </div>
+      <!-- Módulo 3: Ubicaciones (crear/modificar y fotos) -->
+      <div class="menu" data-modulo="ubic">
+        <button class="mbtn ubi" data-ir="ubic" type="button"><span class="ico">📍</span>Ubicaciones<small id="i-ubic-res"></small></button>
+      </div>
       <p id="i-datos" class="nota" style="text-align:center;margin-top:6px"></p>
       <button id="b-salir" class="boton secundario" type="button">Cerrar sesión</button>
     </section>
@@ -261,6 +265,51 @@
         <div id="q-estado" class="estado"></div>
         <button class="boton" id="q-enviar" type="button">ENVIAR INSPECCIÓN</button>
         <button class="boton secundario" id="q-descartar" type="button">Descartar borrador</button>
+      </div>
+    </section>
+
+    <!-- Ubicaciones: navegar el árbol de Plan Infra -->
+    <section id="v-ubic" class="vista" hidden>
+      <button class="volver" id="ub-volver" type="button">‹ Atrás</button>
+      <div class="tarjeta">
+        <p class="ub-ruta" id="ub-ruta"></p>
+        <h1 id="ub-titulo">Ubicaciones</h1>
+        <p class="nota" id="ub-nota" style="margin:0 0 10px"></p>
+        <div class="ub-acc" id="ub-acc">
+          <button type="button" class="boton peq azul" id="ub-fotos">📷 FOTOS</button>
+          <button type="button" class="boton peq" id="ub-agregar">＋ AGREGAR</button>
+          <button type="button" class="boton peq secundario" id="ub-editar" style="margin-top:0">✎ MODIFICAR</button>
+        </div>
+        <div id="ub-estado" class="estado"></div>
+        <div class="campo" style="margin:12px 0 0"><input id="ub-q" type="search" placeholder="Buscar ubicación por nombre…" autocomplete="off"></div>
+      </div>
+      <div id="ub-lista"></div>
+    </section>
+
+    <!-- Ubicaciones: crear / modificar -->
+    <section id="v-ubic-form" class="vista" hidden>
+      <button class="volver" id="uf-volver" type="button">‹ Atrás</button>
+      <form id="f-ubic" class="tarjeta" autocomplete="off" novalidate>
+        <h1 id="uf-titulo"></h1>
+        <p class="nota" id="uf-dentro"></p>
+        <div class="campo"><label for="uf-nombre">Nombre <span class="req">*</span></label><input id="uf-nombre" type="text" maxlength="120"></div>
+        <div class="campo"><label for="uf-detalle">Detalle <span id="uf-detalle-n">(opcional)</span></label><textarea id="uf-detalle" rows="2" maxlength="300"></textarea></div>
+        <button class="boton" type="submit">GUARDAR</button>
+        <div id="uf-estado" class="estado"></div>
+      </form>
+    </section>
+
+    <!-- Ubicaciones: fotos -->
+    <section id="v-ubic-fotos" class="vista" hidden>
+      <button class="volver" id="ufo-volver" type="button">‹ Atrás</button>
+      <div class="tarjeta">
+        <p class="ub-ruta" id="ufo-ruta"></p>
+        <h1 id="ufo-titulo">Fotos</h1>
+        <p class="nota">Se pueden ir cargando de a poco: cada foto se guarda y se envía sola. Aparecen también en Plan Infra › Ubicaciones.</p>
+        <div id="ufo-add" class="fotos"></div>
+        <div id="ufo-estado" class="estado"></div>
+        <div id="ufo-grid" class="fotos"></div>
+        <p id="ufo-nota" class="nota" style="margin:0"></p>
       </div>
     </section>
 

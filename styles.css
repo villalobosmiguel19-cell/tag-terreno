@@ -275,3 +275,16 @@ input:disabled { background: var(--azul-claro); color: var(--texto-2); }
 .q-grupo-c { padding: 10px; }
 .q-grupo-c .ii:last-child { margin-bottom: 0; }
 .q-grupo.g0 { --c: #5B6878; } .q-grupo.g1 { --c: #0D5C8C; } .q-grupo.g2 { --c: #7A4A1E; } .q-grupo.g3 { --c: #5B3596; } .q-grupo.g4 { --c: #146C2E; }
+
+/* ── Ubicaciones ── */
+.mbtn.ubi { grid-column: span 2; background: #146C2E; box-shadow: 0 3px 0 #0C4A1F; }
+.ub-ruta { font-size: 13px; color: var(--texto-2); margin: 0 0 4px; }
+.ub-ruta button { background: none; border: 0; padding: 0; font: inherit; color: var(--azul); text-decoration: underline; }
+.ub-acc { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 4px; }
+.ub-acc .boton { margin-top: 0; }
+.ub-n { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; font: inherit; background: #fff; border: 1px solid var(--borde); border-left: 6px solid var(--azul); border-radius: var(--radio); padding: 12px; margin-bottom: 8px; }
+.ub-n.pend { border-left-color: var(--ambar); background: var(--ambar-claro); }
+.ub-n b { flex: 1; color: var(--azul); }
+.ub-n small { color: var(--texto-2); font-weight: 700; white-space: nowrap; }
+.ub-n .niv { font-size: 11px; text-transform: uppercase; color: var(--texto-2); display: block; font-weight: 700; }
+.ub-n .nota-p { font-size: 11px; color: var(--ambar); font-weight: 800; display: block; }

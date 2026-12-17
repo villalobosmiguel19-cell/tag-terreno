@@ -11,13 +11,14 @@
 (function () {
   'use strict';
 
-  const VERSION = 'tt-v8';
+  const VERSION = 'tt-v9';
   const API = (window.TT_CONFIG || {}).API_URL || '';
-  const K = { ses: 'tt_sesion', cat: 'tt_catalogo', cola: 'tt_cola', disp: 'tt_dispositivo', ult: 'tt_ultimo_usuario', hist: 'tt_historial_', bor: 'tt_borrador_nuevo', vista: 'tt_vista_lista', abiertos: 'tt_arbol_abiertos', insp: 'tt_inspeccion_borrador', vistaAct: 'tt_vista_actual', destFoto: 'tt_destino_foto' };
+  const K = { ses: 'tt_sesion', cat: 'tt_catalogo', cola: 'tt_cola', disp: 'tt_dispositivo', ult: 'tt_ultimo_usuario', hist: 'tt_historial_', bor: 'tt_borrador_nuevo', vista: 'tt_vista_lista', abiertos: 'tt_arbol_abiertos', insp: 'tt_inspeccion_borrador', vistaAct: 'tt_vista_actual', destFoto: 'tt_destino_foto', ubk: 'tt_ubic_actual' };
   const $ = (id) => document.getElementById(id);
   const st = { sesion: null, cat: null, tag: null, sinc: false, filtro: { st: 'ot', q: '', estado: '', crit: '' }, pagina: 60,
-    fotosCierre: [], fotosNuevo: [], fotosTag: [], fotosServidor: {}, vista: 'arbol', abiertos: new Set(), plan: { tab: 'semana', dia: '' }, pr: null };
-  const TIPO_TXT = { foto: 'Fotos', estado: 'En Proceso', cierre: 'Cierre', nuevo: 'Nuevo TAG', plan: 'Programación', estado_ot: 'Cambio de estado', inspeccion: 'Inspección infraestructura' };
+    fotosCierre: [], fotosNuevo: [], fotosTag: [], fotosServidor: {}, ub: { k: '', modo: '', q: '' }, ubNuevas: [], ubRemotas: {}, ubQuitadas: new Set(), vista: 'arbol', abiertos: new Set(), plan: { tab: 'semana', dia: '' }, pr: null };
+  const TIPO_TXT = { foto: 'Fotos', estado: 'En Proceso', cierre: 'Cierre', nuevo: 'Nuevo TAG', plan: 'Programación', estado_ot: 'Cambio de estado', inspeccion: 'Inspección infraestructura',
+    ubic_nueva: 'Ubicación nueva', ubic_editar: 'Modificar ubicación', ubic_foto: 'Fotos de ubicación', ubic_foto_quitar: 'Quitar foto' };
   const EST_TXT = {
     guardado: ['Guardado en el teléfono', 'pend'], pendiente: ['Pendiente de envío', 'pend'],
     pendiente_aplicar: ['Recibido por Google · por aplicar en Plan Infra', 'pend'],
@@ -92,7 +93,13 @@
   /** Si el celular cerró la página mientras estaba la cámara abierta, la foto llega a una página recién abierta:
    *  el destino (ítem de la inspección) se recupera de lo guardado antes de abrir la cámara. */
   async function destinoRecuperado() {
-    const m = /^insp:(\d+)$/.exec(leer(K.destFoto, '') || '');
+    const dest = leer(K.destFoto, '') || '', mu = /^ubf:(.+)$/.exec(dest), m = /^insp:(\d+)$/.exec(dest);
+    if (mu) {
+      for (let i = 0; i < 30 && !st.sesion; i++) await new Promise((ok) => setTimeout(ok, 100));
+      if (!st.sesion || st.sesion.cambiar) return null;
+      st.ub.k = mu[1]; if ($('v-ubic-fotos').hidden) ir('ubic-fotos');
+      return { lista: st.ubNuevas, momento: 'otro', estado: 'ufo-estado', pintar: subirFotosUb };
+    }
     if (!m) return null;
     for (let i = 0; i < 30 && !st.sesion; i++) await new Promise((ok) => setTimeout(ok, 100));
     if (!st.sesion || st.sesion.cambiar) return null;
@@ -152,12 +159,15 @@
   function ir(vista) {
     document.querySelectorAll('.vista').forEach((v) => { v.hidden = v.id !== 'v-' + vista; });
     window.scrollTo(0, 0);
-    guardar(K.vistaAct, vista === 'inspeccion' ? 'inspeccion' : '');
+    guardar(K.vistaAct, vista === 'inspeccion' || vista === 'ubic-fotos' ? vista : '');
+    if (vista === 'ubic-fotos') guardar(K.ubk, st.ub.k);
     if (vista === 'inicio') pintarInicio();
     if (vista === 'lista') pintarLista();
     if (vista === 'nuevo') abrirNuevo();
     if (vista === 'plan') { if (!st.plan.dia) st.plan.dia = hoyIso(); pintarPlan(); }
     if (vista === 'inspeccion') abrirInsp();
+    if (vista === 'ubic') pintarUb();
+    if (vista === 'ubic-fotos') abrirFotosUb();
     if (vista === 'historial') cargarHistorial();
     if (vista === 'pendientes') pintarPendientes();
     if (vista === 'cuenta') { $('u-usuario').textContent = st.sesion ? st.sesion.usuario : ''; $('u-disp').textContent = dispositivo(); }
@@ -234,6 +244,7 @@
     $('i-datos').textContent = st.cat ? 'Datos de Plan Infra al ' + String(st.cat.publicado || '—').replace('T', ' ') + ' · ' + tags().length + ' TAG abiertos'
       : 'Sin datos todavía. Toca «Actualizar datos» con conexión.';
     const h = $('i-hoja'); if (st.cat && st.cat.hoja) { h.href = st.cat.hoja; h.classList.remove('oculto'); } else h.classList.add('oculto');
+    const nUb = misPendientes().filter((x) => String(x.tipo).indexOf('ubic_') === 0).length; $('i-ubic-res').textContent = nUb ? nUb + ' cambio(s) por enviar' : '';
     const bq = leer(K.insp, null); $('i-insp-res').textContent = bq && bq.uid === st.sesion.usuario ? 'Borrador en curso' : '';
     const p = misPendientes().length; $('i-pend').textContent = p ? String(p) : '';
     document.querySelectorAll('[data-modulo]').forEach((m) => { m.hidden = (st.sesion.modulos || ['tag']).indexOf(m.dataset.modulo) === -1; });
@@ -806,7 +817,7 @@
   const RES_TXT = { conforme: 'Conforme', no_conforme: 'No conforme', na: 'No aplica' };
   const infra = () => Object.assign({}, INFRA_BASE, (st.cat && st.cat.infra) || {});
   /** Etiqueta del registro en las listas: el TAG, o «Infraestructura» para una inspección. */
-  const etq = (x) => x.tipo === 'inspeccion' ? 'Infraestructura' : x.tag;
+  const etq = (x) => x.tipo === 'inspeccion' ? 'Infraestructura' : String(x.tipo || '').indexOf('ubic_') === 0 ? ((x.datos && (x.datos.nombre || x.datos.k || x.datos.padre)) || 'Ubicación') : x.tag;
   function nuevaInsp() {
     const inf = infra(), items = [];
     inf.checklist.forEach((g) => g.e.forEach((e) => items.push({ c: g.c, e: e, r: 'conforme', o: '', f: [] })));
@@ -923,6 +934,138 @@
     if (!confirm('¿Descartar el borrador de la inspección (resultados y fotos)? No se puede deshacer.')) return;
     (st.insp ? st.insp.items : []).forEach((it) => it.f.forEach((f) => fotoBorrar(f.foto_id)));
     st.insp = null; borrar(K.insp); abrirInsp();
+  }
+
+  // ── Ubicaciones: crear / modificar y fotos (el árbol es el de Plan Infra; lo creado aquí se aplica solo al sincronizar) ──
+  const NIVEL_UB = { plant: 'Planta', area: 'Área', sector: 'Sector', subsector: 'Subsector', location: 'Ubicación' };
+  const HIJO_UB = { plant: 'area', area: 'sector', sector: 'subsector', subsector: 'location' };
+  /** Cambios de ubicaciones aún no aplicados en Plan Infra: los del teléfono y los que ya recibió Google. */
+  function ubPendientes() {
+    const loc = misPendientes().filter((x) => String(x.tipo).indexOf('ubic_') === 0).map((x) => ({ origen_id: x.origen_id, tipo: x.tipo, datos: x.datos, fotos: x.fotos.length, creado: x.creado }));
+    const ids = new Set(loc.map((x) => x.origen_id));
+    const goo = ((st.cat && st.cat.ubic_pendientes) || []).filter((x) => !ids.has(x.origen_id))
+      .map((x) => ({ origen_id: x.origen_id, tipo: x.tipo, datos: x.datos || {}, fotos: (x.fotos || []).length, creado: x.creado || '' }));
+    return goo.concat(loc).sort((a, b) => String(a.creado).localeCompare(String(b.creado)));
+  }
+  /** Árbol de Plan Infra + lo pendiente (nuevas con clave «nuevo:<id>», nombres cambiados, fotos por subir). */
+  function ubArbol() {
+    const base = (((st.cat && st.cat.arbol) || [])).map((n) => Object.assign({ f: 0 }, n, { pend: false })), por = {};
+    base.forEach((n) => { por[n.k] = n; });
+    const pend = ubPendientes();
+    pend.filter((x) => x.tipo === 'ubic_nueva').forEach((x) => {
+      const padre = x.datos.padre ? por[x.datos.padre] : null, nivel = padre ? HIJO_UB[padre.l] : null; if (!nivel) return;
+      const n = { k: 'nuevo:' + x.origen_id, p: x.datos.padre, n: x.datos.nombre, l: nivel, f: 0, pend: true };
+      base.push(n); por[n.k] = n;
+    });
+    pend.filter((x) => x.tipo === 'ubic_editar').forEach((x) => { const n = por[x.datos.k]; if (n) { n.n = x.datos.nombre; n.pend = true; } });
+    pend.filter((x) => x.tipo === 'ubic_foto').forEach((x) => { const n = por[x.datos.k]; if (n) n.f += x.fotos; });
+    return { lista: base, por: por };
+  }
+  function ubRuta(por, k) { const r = []; for (let n = por[k], i = 0; n && i < 10; n = por[n.p], i++) r.unshift(n); return r; }
+  function pintarUb() {
+    const a = ubArbol(), k = st.ub.k, nodo = a.por[k] || null; if (!nodo) st.ub.k = '';
+    const actual = nodo, q = st.ub.q.trim().toLowerCase();
+    $('ub-q').value = st.ub.q;
+    const ruta = ubRuta(a.por, st.ub.k);
+    $('ub-ruta').innerHTML = '<button type="button" data-k="">Inicio</button>' + ruta.slice(0, -1).map((n) => ' › <button type="button" data-k="' + esc(n.k) + '">' + esc(n.n) + '</button>').join('');
+    $('ub-ruta').querySelectorAll('[data-k]').forEach((b) => b.addEventListener('click', () => { st.ub.k = b.dataset.k; st.ub.q = ''; pintarUb(); }));
+    $('ub-titulo').textContent = actual ? actual.n : 'Ubicaciones';
+    const sup = esSup();
+    $('ub-nota').textContent = !a.lista.length ? 'Sin datos del árbol: vuelve al inicio y toca «Sincronizar» con conexión.' :
+      (actual ? NIVEL_UB[actual.l] + (actual.pend ? ' · pendiente de sincronizar' : '') : 'Elige una planta y baja por el árbol de Ubicaciones de Plan Infra.');
+    $('ub-fotos').hidden = !actual; $('ub-fotos').textContent = '📷 FOTOS' + (actual && actual.f ? ' (' + actual.f + ')' : '');
+    $('ub-agregar').hidden = !(sup && actual && HIJO_UB[actual.l]);
+    if (actual && HIJO_UB[actual.l]) $('ub-agregar').textContent = '＋ AGREGAR ' + NIVEL_UB[HIJO_UB[actual.l]].toUpperCase();
+    $('ub-editar').hidden = !(sup && actual && actual.l !== 'plant');
+    $('ub-acc').hidden = !actual;
+    const hijos = q ? a.lista.filter((n) => n.n.toLowerCase().includes(q)) : a.lista.filter((n) => n.p === (st.ub.k || ''));
+    hijos.sort((x, y) => x.n.localeCompare(y.n));
+    const nietos = (n) => a.lista.filter((h) => h.p === n.k).length;
+    $('ub-lista').innerHTML = hijos.map((n) => '<button type="button" class="ub-n' + (n.pend ? ' pend' : '') + '" data-k="' + esc(n.k) + '"><span><span class="niv">' + esc(NIVEL_UB[n.l]) + '</span><b>' + esc(n.n) + '</b>' +
+      (q ? '<span class="niv" style="text-transform:none">' + esc(ubRuta(a.por, n.k).slice(0, -1).map((x) => x.n).join(' › ')) + '</span>' : '') +
+      (n.pend ? '<span class="nota-p">⏳ por sincronizar</span>' : '') + '</span><small>' + (nietos(n) ? nietos(n) + ' ▸' : '') + (n.f ? ' 📷' + n.f : '') + '</small></button>').join('') ||
+      '<p class="vacio">' + (q ? 'Nada con ese nombre.' : (actual ? 'Sin ubicaciones dentro.' + (sup && HIJO_UB[actual.l] ? ' Usa «＋ AGREGAR».' : '') : 'Sin datos.')) + '</p>';
+    $('ub-lista').querySelectorAll('[data-k]').forEach((b) => b.addEventListener('click', () => { st.ub.k = b.dataset.k; st.ub.q = ''; pintarUb(); window.scrollTo(0, 0); }));
+  }
+  function ubAtras() { const a = ubArbol(), n = a.por[st.ub.k]; if (!n) { ir('inicio'); return; } st.ub.k = n.p || ''; st.ub.q = ''; pintarUb(); }
+  function abrirFormUb(modo) {
+    const a = ubArbol(), n = a.por[st.ub.k]; if (!n) return;
+    st.ub.modo = modo;
+    $('uf-titulo').textContent = modo === 'nueva' ? 'Agregar ' + NIVEL_UB[HIJO_UB[n.l]].toLowerCase() : 'Modificar ' + NIVEL_UB[n.l].toLowerCase();
+    $('uf-dentro').innerHTML = modo === 'nueva' ? 'Se agregará dentro de: <b>' + esc(ubRuta(a.por, n.k).map((x) => x.n).join(' › ')) + '</b>' : 'Ahora se llama: <b>' + esc(n.n) + '</b>';
+    $('uf-nombre').value = modo === 'nueva' ? '' : n.n; $('uf-detalle').value = '';
+    $('uf-detalle-n').textContent = modo === 'nueva' ? '(opcional)' : '(opcional · vacío = no cambiar el detalle actual)';
+    estado('uf-estado', ''); ir('ubic-form');
+  }
+  function guardarFormUb(ev) {
+    ev.preventDefault();
+    const a = ubArbol(), n = a.por[st.ub.k], nombre = $('uf-nombre').value.trim().replace(/\s+/g, ' '), det = $('uf-detalle').value.trim();
+    if (!n) return;
+    if (!nombre) { estado('uf-estado', 'error', 'Escribe el nombre.'); return; }
+    const t = { tag: 'UBIC', id: null, actividad: 'Ubicación · ' + nombre };
+    let msg;
+    if (st.ub.modo === 'nueva') {
+      if (a.lista.some((x) => x.p === n.k && x.n.toLowerCase() === nombre.toLowerCase())) { estado('uf-estado', 'error', 'Ya existe «' + nombre + '» ahí dentro.'); return; }
+      encolar('ubic_nueva', t, { padre: n.k, nombre: nombre, descripcion: det }, []);
+      msg = '«' + nombre + '» guardada ✔';
+    } else {
+      if (nombre === n.n && !det) { estado('uf-estado', 'error', 'No cambiaste nada.'); return; }
+      const d = { k: n.k, nombre: nombre }; if (det) d.descripcion = det;
+      encolar('ubic_editar', t, d, []);
+      msg = 'Cambio guardado ✔';
+    }
+    ir('ubic');
+    estado('ub-estado', 'ok', msg, (navigator.onLine ? 'Se está enviando. ' : 'Se enviará al volver la señal. ') + 'Queda en Plan Infra al sincronizar (botón «Sincronizar» del inicio).');
+  }
+  // Fotos de una ubicación
+  function abrirFotosUb() {
+    const a = ubArbol(), n = a.por[st.ub.k]; if (!n) { ir('ubic'); return; }
+    $('ufo-ruta').textContent = ubRuta(a.por, n.k).slice(0, -1).map((x) => x.n).join(' › ');
+    $('ufo-titulo').textContent = '📷 ' + n.n;
+    $('ufo-add').innerHTML = '<button type="button" class="ft add" data-cam="1"><div><b>📷</b>Cámara</div></button><button type="button" class="ft add" data-cam="0"><div><b>🖼</b>Galería</div></button>';
+    $('ufo-add').querySelectorAll('[data-cam]').forEach((b) => b.addEventListener('click', () => {
+      guardar(K.destFoto, 'ubf:' + st.ub.k);
+      pedirFotos(b.dataset.cam === '1', { lista: st.ubNuevas, momento: 'otro', estado: 'ufo-estado', pintar: subirFotosUb });
+    }));
+    estado('ufo-estado', ''); pintarFotosUb();
+    if (navigator.onLine) cargarFotosUb(st.ub.k);
+  }
+  /** Cada vez que se eligen fotos quedan en la cola del teléfono (con IndexedDB) y se envían solas: se pueden cargar de a poco. */
+  function subirFotosUb() {
+    const fs = st.ubNuevas.splice(0), a = ubArbol(), n = a.por[st.ub.k];
+    if (fs.length && n) {
+      encolar('ubic_foto', { tag: st.ub.k, id: null, actividad: 'Ubicación · ' + n.n }, { k: st.ub.k, nombre: n.n }, fs);
+      estado('ufo-estado', 'ok', fs.length + ' foto(s) guardada(s) ✔', navigator.onLine ? 'Se están enviando.' : 'Se enviarán al volver la señal.');
+    }
+    pintarFotosUb();
+  }
+  async function cargarFotosUb(k) {
+    try {
+      const r = await api('fotosUbic', { k: k });
+      if (r.ok) { st.ubRemotas[k] = r.fotos; if (st.ub.k === k && !$('v-ubic-fotos').hidden) pintarFotosUb(); }
+    } catch (e) { /* sin conexión: solo las del teléfono */ }
+  }
+  function pintarFotosUb() {
+    const k = st.ub.k, sup = esSup(), remotas = (st.ubRemotas[k] || []).filter((f) => !(f.adj && st.ubQuitadas.has(f.adj)));
+    const locales = misPendientes().filter((x) => x.tipo === 'ubic_foto' && x.datos && x.datos.k === k).reduce((l, x) => l.concat(x.fotos.map((f) => ({ mini: f.mini, loc: true }))), []);
+    const subidasLocal = new Set(remotas.filter((f) => f.foto_id).map((f) => f.foto_id));
+    const todas = locales.concat(remotas.map((f) => Object.assign({ loc: false }, f)));
+    $('ufo-grid').innerHTML = todas.map((f, i) => '<div class="ft"><img src="' + esc(f.mini) + '" alt="" data-v="' + i + '"><span>' + (f.loc ? 'en teléfono' : f.estado === 'por_aplicar' ? 'por aplicar' : 'Plan Infra') + '</span>' +
+      (sup && f.adj ? '<span class="x" data-q="' + f.adj + '">✕</span>' : '') + '</div>').join('') || '<p class="vacio" style="grid-column:1/-1">Aún sin fotos.</p>';
+    $('ufo-nota').textContent = todas.length ? 'Toca una foto para verla. Los supervisores pueden quitar fotos de Plan Infra con la ✕.' : '';
+    $('ufo-grid').querySelectorAll('[data-v]').forEach((im) => im.addEventListener('click', () => {
+      const f = todas[Number(im.dataset.v)];
+      $('visor-img').src = f.mini; $('visor-txt').textContent = f.foto_id ? 'Cargando foto…' : 'Miniatura (la foto completa está en Plan Infra).'; $('visor').classList.remove('oculto');
+      if (f.foto_id) api('verFoto', { foto_id: f.foto_id }).then((r) => { if (r.ok && !$('visor').classList.contains('oculto')) { $('visor-img').src = 'data:image/jpeg;base64,' + r.foto.datos; $('visor-txt').textContent = ''; } }).catch(() => {});
+    }));
+    $('ufo-grid').querySelectorAll('[data-q]').forEach((x) => x.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      if (!confirm('¿Quitar esta foto de Plan Infra? Se elimina al sincronizar.')) return;
+      const a = ubArbol(), n = a.por[k];
+      st.ubQuitadas.add(Number(x.dataset.q));
+      encolar('ubic_foto_quitar', { tag: 'UBIC', id: null, actividad: 'Ubicación · ' + (n ? n.n : k) }, { k: k, adj: Number(x.dataset.q) }, []);
+      pintarFotosUb();
+    }));
   }
 
   // ── Cola local y sincronización ──
@@ -1052,6 +1195,14 @@
     st.vista = leer(K.vista, 'arbol') === 'lista' ? 'lista' : 'arbol'; st.abiertos = new Set(leer(K.abiertos, []));
     document.querySelectorAll('#t-vista button').forEach((b) => b.addEventListener('click', () => { st.vista = b.dataset.vista; guardar(K.vista, st.vista); pintarLista(); }));
     ['q-planta', 'q-zona', 'q-fecha', 'q-hora'].forEach((id) => $(id).addEventListener('change', leerCabeceraInsp));
+    $('ub-volver').addEventListener('click', ubAtras);
+    $('ub-q').addEventListener('input', (e) => { st.ub.q = e.target.value; pintarUb(); });
+    $('ub-agregar').addEventListener('click', () => abrirFormUb('nueva'));
+    $('ub-editar').addEventListener('click', () => abrirFormUb('editar'));
+    $('ub-fotos').addEventListener('click', () => ir('ubic-fotos'));
+    $('uf-volver').addEventListener('click', () => ir('ubic'));
+    $('ufo-volver').addEventListener('click', () => ir('ubic'));
+    $('f-ubic').addEventListener('submit', guardarFormUb);
     $('q-enviar').addEventListener('click', enviarInsp);
     $('q-descartar').addEventListener('click', descartarInsp);
     $('x-proceso').addEventListener('click', marcarProceso);
@@ -1083,7 +1234,8 @@
     if (!st.sesion) { ir('login'); return; }
     if (st.sesion.cambiar) { ir('definir'); return; }
     ir('inicio'); pintarSync();
-    if (vistaPrevia === 'inspeccion' && leer(K.insp, null)) ir('inspeccion');      // volvió de la cámara: seguir en la inspección
+    if (vistaPrevia === 'inspeccion' && leer(K.insp, null)) ir('inspeccion');
+    else if (vistaPrevia === 'ubic-fotos' && leer(K.ubk, null) != null) { st.ub.k = leer(K.ubk, ''); ir('ubic-fotos'); }      // volvió de la cámara: seguir en la inspección
     await cargarCatalogo(); if (!$('v-inicio').hidden) pintarInicio(); sincronizar();
     setInterval(() => { if (navigator.onLine && misPendientes().length) sincronizar(); }, 60000);
   });
