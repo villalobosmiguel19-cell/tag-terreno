@@ -11,9 +11,9 @@
 (function () {
   'use strict';
 
-  const VERSION = 'tt-v7';
+  const VERSION = 'tt-v8';
   const API = (window.TT_CONFIG || {}).API_URL || '';
-  const K = { ses: 'tt_sesion', cat: 'tt_catalogo', cola: 'tt_cola', disp: 'tt_dispositivo', ult: 'tt_ultimo_usuario', hist: 'tt_historial_', bor: 'tt_borrador_nuevo', vista: 'tt_vista_lista', abiertos: 'tt_arbol_abiertos', insp: 'tt_inspeccion_borrador' };
+  const K = { ses: 'tt_sesion', cat: 'tt_catalogo', cola: 'tt_cola', disp: 'tt_dispositivo', ult: 'tt_ultimo_usuario', hist: 'tt_historial_', bor: 'tt_borrador_nuevo', vista: 'tt_vista_lista', abiertos: 'tt_arbol_abiertos', insp: 'tt_inspeccion_borrador', vistaAct: 'tt_vista_actual', destFoto: 'tt_destino_foto' };
   const $ = (id) => document.getElementById(id);
   const st = { sesion: null, cat: null, tag: null, sinc: false, filtro: { st: 'ot', q: '', estado: '', crit: '' }, pagina: 60,
     fotosCierre: [], fotosNuevo: [], fotosTag: [], fotosServidor: {}, vista: 'arbol', abiertos: new Set(), plan: { tab: 'semana', dia: '' }, pr: null };
@@ -70,25 +70,44 @@
     });
   }
   function reducir(img, lado, calidad) {
-    const f = Math.min(1, lado / Math.max(img.naturalWidth, img.naturalHeight));
+    const an = img.naturalWidth || img.width, al = img.naturalHeight || img.height;
+    const f = Math.min(1, lado / Math.max(an, al));
     const c = document.createElement('canvas');
-    c.width = Math.round(img.naturalWidth * f); c.height = Math.round(img.naturalHeight * f);
+    c.width = Math.round(an * f); c.height = Math.round(al * f);
     c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-    return c.toDataURL('image/jpeg', calidad);
+    return { url: c.toDataURL('image/jpeg', calidad), canvas: c };
   }
   /** Reduce la foto (≈ 300 KB) y crea su miniatura; queda en IndexedDB hasta que Google la recibe. */
   async function procesarFoto(file, momento) {
     const img = await cargarImagen(file);
-    const grande = reducir(img, MAX_LADO, CALIDAD), mini = reducir(img, MINI_LADO, 0.6);
+    const g = reducir(img, MAX_LADO, CALIDAD);                 // la foto original (12 MP o más) se decodifica una sola vez
+    const grande = g.url, mini = reducir(g.canvas, MINI_LADO, 0.6).url;
+    img.src = ''; g.canvas.width = g.canvas.height = 1;
     const foto = { foto_id: uuid(), momento: momento, mini: mini, subida: false };
     await fotoGuardar(foto.foto_id, { datos: grande.split(',')[1], mini: mini });
     return foto;
   }
   let destinoFotos = null;
   function pedirFotos(camara, destino) { destinoFotos = destino; const i = camara ? $('in-camara') : $('in-galeria'); i.value = ''; i.click(); }
+  /** Si el celular cerró la página mientras estaba la cámara abierta, la foto llega a una página recién abierta:
+   *  el destino (ítem de la inspección) se recupera de lo guardado antes de abrir la cámara. */
+  async function destinoRecuperado() {
+    const m = /^insp:(\d+)$/.exec(leer(K.destFoto, '') || '');
+    if (!m) return null;
+    for (let i = 0; i < 30 && !st.sesion; i++) await new Promise((ok) => setTimeout(ok, 100));
+    if (!st.sesion || st.sesion.cambiar) return null;
+    if ($('v-inspeccion').hidden) ir('inspeccion');
+    const n = Number(m[1]), it = st.insp && st.insp.items[n];
+    if (!it) return null;
+    const pintar = () => { pintarSelector('ifo-' + n, it.f, 'otro', 'Evidencia', 'q-estado', guardarInsp, 'insp:' + n); guardarInsp(); };
+    return { lista: it.f, momento: 'otro', estado: 'q-estado', pintar: pintar };
+  }
   async function fotosElegidas(ev) {
-    const files = Array.from(ev.target.files || []); const d = destinoFotos; destinoFotos = null;
-    if (!d || !files.length) return;
+    const files = Array.from(ev.target.files || []); let d = destinoFotos; destinoFotos = null;
+    if (!files.length) return;
+    if (!d) d = await destinoRecuperado();
+    borrar(K.destFoto);
+    if (!d) return;
     d.estado && estado(d.estado, 'enviando', 'Preparando ' + files.length + ' foto(s)…');
     try {
       for (const f of files) {
@@ -99,13 +118,13 @@
     } catch (e) { d.estado && estado(d.estado, 'error', 'No se pudo preparar la foto.', e.message); }
     d.pintar();
   }
-  function pintarSelector(cont, lista, momento, etiqueta, estadoId, alCambiar) {
+  function pintarSelector(cont, lista, momento, etiqueta, estadoId, alCambiar, clave) {
     const c = $(cont);
-    const repintar = () => { pintarSelector(cont, lista, momento, etiqueta, estadoId, alCambiar); if (alCambiar) alCambiar(); };
+    const repintar = () => { pintarSelector(cont, lista, momento, etiqueta, estadoId, alCambiar, clave); if (alCambiar) alCambiar(); };
     c.innerHTML = lista.map((f, i) => '<div class="ft"><img src="' + f.mini + '" alt=""><span>' + esc(etiqueta) + '</span><span class="x" data-quitar="' + i + '">✕</span></div>').join('') +
       (lista.length < MAX_FOTOS ? '<button type="button" class="ft add" data-cam="1"><div><b>📷</b>Cámara</div></button><button type="button" class="ft add" data-cam="0"><div><b>🖼</b>Galería</div></button>' : '');
     c.querySelectorAll('[data-quitar]').forEach((b) => b.addEventListener('click', () => { const f = lista.splice(Number(b.dataset.quitar), 1)[0]; if (f) fotoBorrar(f.foto_id); repintar(); }));
-    c.querySelectorAll('[data-cam]').forEach((b) => b.addEventListener('click', () => pedirFotos(b.dataset.cam === '1', { lista: lista, momento: momento, estado: estadoId, pintar: repintar })));
+    c.querySelectorAll('[data-cam]').forEach((b) => b.addEventListener('click', () => { if (clave) guardar(K.destFoto, clave); pedirFotos(b.dataset.cam === '1', { lista: lista, momento: momento, estado: estadoId, pintar: repintar }); }));
   }
 
   // ── Comunicación con Apps Script (text/plain: sin consulta previa CORS) ──
@@ -133,6 +152,7 @@
   function ir(vista) {
     document.querySelectorAll('.vista').forEach((v) => { v.hidden = v.id !== 'v-' + vista; });
     window.scrollTo(0, 0);
+    guardar(K.vistaAct, vista === 'inspeccion' ? 'inspeccion' : '');
     if (vista === 'inicio') pintarInicio();
     if (vista === 'lista') pintarLista();
     if (vista === 'nuevo') abrirNuevo();
@@ -795,7 +815,7 @@
   function guardarInsp() { if (st.insp) guardar(K.insp, st.insp); }
   function abrirInsp() {
     const b = leer(K.insp, null);
-    st.insp = b && b.uid === st.sesion.usuario && Array.isArray(b.items) ? b : nuevaInsp();
+    if (!(st.insp && st.insp.uid === st.sesion.usuario)) st.insp = b && b.uid === st.sesion.usuario && Array.isArray(b.items) ? b : nuevaInsp();
     const inf = infra(), q = st.insp;
     $('q-planta-c').hidden = !inf.plantas.length;
     $('q-planta').innerHTML = '<option value="">—</option>' + inf.plantas.map((p) => '<option value="' + esc(p.id) + '">' + esc(p.n) + '</option>').join('');
@@ -822,7 +842,7 @@
     }));
     const o = caja.querySelector('.ii-o');
     o.addEventListener('input', () => { it.o = o.value; o.classList.remove('invalido'); guardarInsp(); });
-    pintarSelector('ifo-' + i, it.f, 'otro', 'Evidencia', 'q-estado', guardarInsp);
+    pintarSelector('ifo-' + i, it.f, 'otro', 'Evidencia', 'q-estado', guardarInsp, 'insp:' + i);
   }
   function resumenInsp() {
     const n = { conforme: 0, no_conforme: 0, na: 0 };
@@ -1009,6 +1029,7 @@
   }
 
   // ── Arranque ──
+  const vistaPrevia = leer(K.vistaAct, '');      // la vista en que estaba antes de que el celular cerrara la página
   document.addEventListener('DOMContentLoaded', async () => {
     $('version').textContent = VERSION;
     document.querySelectorAll('[data-ir]').forEach((b) => b.addEventListener('click', () => ir(b.dataset.ir)));
@@ -1062,6 +1083,7 @@
     if (!st.sesion) { ir('login'); return; }
     if (st.sesion.cambiar) { ir('definir'); return; }
     ir('inicio'); pintarSync();
+    if (vistaPrevia === 'inspeccion' && leer(K.insp, null)) ir('inspeccion');      // volvió de la cámara: seguir en la inspección
     await cargarCatalogo(); if (!$('v-inicio').hidden) pintarInicio(); sincronizar();
     setInterval(() => { if (navigator.onLine && misPendientes().length) sincronizar(); }, 60000);
   });
