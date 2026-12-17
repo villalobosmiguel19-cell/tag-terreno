@@ -574,7 +574,7 @@ function registrar_(s, p) {
     });
     if (!items.length) throw falla_('La inspección no trae ítems.');
     datos = { planta_id: /^\d+$/.test(String(d.planta_id || '')) ? Number(d.planta_id) : '', planta: texto_(d.planta, 120), zona: texto_(d.zona, 120),
-      fecha: String(d.fecha), hora: /^\d{2}:\d{2}$/.test(String(d.hora || '')) ? String(d.hora) : '', items: items };
+      ubicacion: ubicacionInsp_(d.ubicacion), fecha: String(d.fecha), hora: /^\d{2}:\d{2}$/.test(String(d.hora || '')) ? String(d.hora) : '', items: items };
     tag = '';
     actividad = 'Inspección de infraestructura · ' + (datos.zona || datos.planta || '');
   } else {    // nuevo
@@ -613,6 +613,13 @@ function registrar_(s, p) {
     auditar_(s.u, 'Registro ' + tipo, recepcion + ' · TAG ' + tag);
     return { ok: true, duplicado: false, origen_id: origen, recepcion: recepcion, tag: tag, recibido: fmt_(ahora) };
   } finally { lock.releaseLock(); }
+}
+
+/** Ubicación elegida en el árbol de Plan Infra: claves «nivel:id» (planta › área › …) y su nombre legible. */
+function ubicacionInsp_(u) {
+  u = u || {};
+  const ruta = (Array.isArray(u.ruta) ? u.ruta : []).map(String).filter(function (k) { return /^[a-z]+:\d+$/.test(k); }).slice(0, 8);
+  return { ruta: ruta, nombre: texto_(u.nombre, 300) };
 }
 
 /** Número de TAG para un levantamiento nuevo: MMDDA + correlativo desde 9999 hacia abajo, saltando los usados

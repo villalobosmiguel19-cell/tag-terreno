@@ -11,7 +11,7 @@
 (function () {
   'use strict';
 
-  const VERSION = 'tt-v6';
+  const VERSION = 'tt-v7';
   const API = (window.TT_CONFIG || {}).API_URL || '';
   const K = { ses: 'tt_sesion', cat: 'tt_catalogo', cola: 'tt_cola', disp: 'tt_dispositivo', ult: 'tt_ultimo_usuario', hist: 'tt_historial_', bor: 'tt_borrador_nuevo', vista: 'tt_vista_lista', abiertos: 'tt_arbol_abiertos', insp: 'tt_inspeccion_borrador' };
   const $ = (id) => document.getElementById(id);
@@ -801,6 +801,7 @@
     $('q-planta').innerHTML = '<option value="">—</option>' + inf.plantas.map((p) => '<option value="' + esc(p.id) + '">' + esc(p.n) + '</option>').join('');
     $('q-planta').value = q.planta_id;
     llenarSelect('q-zona', inf.zonas, q.zona, true);
+    pintarUbicInsp();
     $('q-zona').value = q.zona; $('q-fecha').value = q.fecha; $('q-fecha').max = hoyIso(); $('q-hora').value = q.hora;
     $('q-auditor').textContent = st.sesion.nombre;
     estado('q-estado', '');
@@ -826,17 +827,46 @@
   function resumenInsp() {
     const n = { conforme: 0, no_conforme: 0, na: 0 };
     st.insp.items.forEach((it) => { n[it.r]++; });
+    document.querySelectorAll('#q-lista [data-gn]').forEach((e) => {
+      const its = st.insp.items.filter((it) => it.c === e.dataset.gn), nc = its.filter((it) => it.r === 'no_conforme').length;
+      e.textContent = nc ? nc + ' No conforme' : its.length + ' ítems'; e.classList.toggle('hay', nc > 0);
+    });
     $('q-resumen').innerHTML = '<span class="c">✔ ' + n.conforme + '</span><span class="n">✖ ' + n.no_conforme + '</span><span class="a">– ' + n.na + '</span>';
   }
+  const ICO_CAT = { 'Pisos': '▦', 'Desagües': '🚰', 'Paredes/Paneles': '🧱', 'Puertas/Accesos': '🚪', 'Techos': '🏠' };
   function pintarInsp() {
-    let cat = '', html = '';
+    const grupos = [];
     st.insp.items.forEach((it, i) => {
-      if (it.c !== cat) { cat = it.c; html += '<div class="q-cat">' + esc(cat) + '</div>'; }
-      html += '<div class="ii" id="ii-' + i + '">' + htmlItemInsp(it, i) + '</div>';
+      let g = grupos.find((x) => x.c === it.c);
+      if (!g) { g = { c: it.c, html: '' }; grupos.push(g); }
+      g.html += '<div class="ii" id="ii-' + i + '">' + htmlItemInsp(it, i) + '</div>';
     });
-    $('q-lista').innerHTML = html;
+    $('q-lista').innerHTML = grupos.map((g, n) => '<section class="q-grupo g' + (n % 5) + '"><div class="q-grupo-h"><span class="ico">' + (ICO_CAT[g.c] || '▣') + '</span>' + esc(g.c) +
+      '<span class="n" data-gn="' + esc(g.c) + '"></span></div><div class="q-grupo-c">' + g.html + '</div></section>').join('');
     st.insp.items.forEach((it, i) => enlazarItemInsp(i));
     resumenInsp();
+  }
+  /** Ubicación: se baja nivel por nivel por el árbol de Ubicaciones de Plan Infra (planta › área › sector › …). */
+  function nombreUbic(ruta) { const m = {}; ((st.cat && st.cat.arbol) || []).forEach((n) => { m[n.k] = n.n; }); return (ruta || []).map((k) => m[k] || '').filter(Boolean).join(' › '); }
+  function pintarUbicInsp() {
+    const q = st.insp, arbol = (st.cat && st.cat.arbol) || [];
+    $('q-ubic-c').hidden = !arbol.length; if (!arbol.length) return;
+    q.ubic = Array.isArray(q.ubic) ? q.ubic : [];
+    let html = '', padre = '';
+    for (let nivel = 0; ; nivel++) {
+      const hijos = arbol.filter((n) => n.p === padre); if (!hijos.length) break;
+      const sel = q.ubic[nivel] || '';
+      html += '<select data-n="' + nivel + '"><option value="">' + (nivel ? '— sin más detalle —' : '— Elegir ubicación —') + '</option>' +
+        hijos.map((n) => '<option value="' + esc(n.k) + '"' + (n.k === sel ? ' selected' : '') + '>' + esc(n.n) + '</option>').join('') + '</select>';
+      if (!sel) break; padre = sel;
+    }
+    $('q-ubic').innerHTML = html;
+    $('q-ubic').querySelectorAll('select').forEach((s) => s.addEventListener('change', () => {
+      const n = Number(s.dataset.n); q.ubic = q.ubic.slice(0, n); if (s.value) q.ubic[n] = s.value;
+      const raiz = /^plant:(\d+)$/.exec(q.ubic[0] || '');
+      if (raiz && infra().plantas.some((p) => String(p.id) === raiz[1])) { q.planta_id = raiz[1]; $('q-planta').value = raiz[1]; }
+      guardarInsp(); pintarUbicInsp();
+    }));
   }
   function leerCabeceraInsp() {
     const q = st.insp;
@@ -861,6 +891,7 @@
     const fotos = []; q.items.forEach((it) => it.f.forEach((f) => fotos.push(f)));
     const pl = inf.plantas.find((p) => String(p.id) === String(q.planta_id));
     const datos = { planta_id: q.planta_id ? Number(q.planta_id) : '', planta: pl ? pl.n : '', zona: q.zona, fecha: q.fecha, hora: q.hora,
+      ubicacion: { ruta: (q.ubic || []).slice(), nombre: nombreUbic(q.ubic) },
       items: q.items.map((it) => ({ c: it.c, e: it.e, r: it.r, o: it.o.trim(), f: it.f.map((f) => f.foto_id) })) };
     const ok = encolar('inspeccion', { tag: 'INFRA', id: null, actividad: 'Inspección de infraestructura · ' + q.zona }, datos, fotos);
     st.insp = null; borrar(K.insp);
