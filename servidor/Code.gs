@@ -603,6 +603,12 @@ function registrar_(s, p) {
         antes[k] = texto_((d.antes || {})[k], LARGO[k]);
       }
     });
+    if (d.cambios && Array.isArray(d.cambios.ubicacion_ruta)) {   // ubicación elegida en el árbol de Plan Infra (claves nivel:id)
+      const ruta = d.cambios.ubicacion_ruta.map(String);
+      if (!ruta.length || ruta.length > 6 || !ruta.every(function (k) { return RE_UKEY.test(k); }) || ruta[0].indexOf('plant:') !== 0) throw falla_('Ubicación del árbol inválida.');
+      cambios.ubicacion_ruta = ruta;
+      antes.ubicacion_ruta = (Array.isArray((d.antes || {}).ubicacion_ruta) ? d.antes.ubicacion_ruta : []).map(String).slice(0, 6);
+    }
     if (!Object.keys(cambios).length) throw falla_('No hay cambios que guardar.');
     if ('actividad' in cambios && !cambios.actividad) throw falla_('La actividad es obligatoria.');
     datos = { cambios: cambios, antes: antes };

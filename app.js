@@ -11,7 +11,7 @@
 (function () {
   'use strict';
 
-  const VERSION = 'tt-v11';
+  const VERSION = 'tt-v12';
   const API = (window.TT_CONFIG || {}).API_URL || '';
   const K = { ses: 'tt_sesion', cat: 'tt_catalogo', cola: 'tt_cola', disp: 'tt_dispositivo', ult: 'tt_ultimo_usuario', hist: 'tt_historial_', bor: 'tt_borrador_nuevo', vista: 'tt_vista_lista', abiertos: 'tt_arbol_abiertos', insp: 'tt_inspeccion_borrador', vistaAct: 'tt_vista_actual', destFoto: 'tt_destino_foto', ubk: 'tt_ubic_actual' };
   const $ = (id) => document.getElementById(id);
@@ -540,7 +540,7 @@
   }
 
   // ── Modificar datos del TAG (supervisores; se aplica al sincronizar) ──
-  const CAMPOS_EDIT = [['actividad', 'te-actividad'], ['planta', 'te-planta'], ['zona', 'te-zona'], ['ubicacion', 'te-ubicacion'], ['sub_ubicacion', 'te-sub'],
+  const CAMPOS_EDIT = [['actividad', 'te-actividad'], ['planta', 'te-planta'], ['zona', 'te-zona'],
     ['criticidad', 'te-crit'], ['clase', 'te-clase'], ['clase_m', 'te-clasem'], ['colaborador', 'te-colab'], ['observacion', 'te-obs']];
   function abrirEditarTag() {
     const t = st.tag;
@@ -549,16 +549,45 @@
     sel('te-planta', 'planta', ['Masas', 'Carne'], t.planta); sel('te-zona', 'zona', ['Masas', 'Carnes', 'Dely', 'Otra'], t.zona);
     sel('te-crit', 'criticidad', ['Critica', 'Mayor', 'Menor'], t.criticidad); sel('te-clase', 'clase', [], t.clase);
     sel('te-clasem', 'clase_m', [], t.clase_m); sel('te-colab', 'colaborador', ['Interno', 'Externo'], t.colaborador);
-    $('te-ubicaciones').innerHTML = opciones('ubicacion', []).map((u) => '<option value="' + esc(u) + '">').join('');
-    CAMPOS_EDIT.filter((c) => ['actividad', 'ubicacion', 'sub_ubicacion', 'observacion'].includes(c[0])).forEach((c) => { $(c[1]).value = t[c[0]] || ''; });
+    CAMPOS_EDIT.filter((c) => ['actividad', 'observacion'].includes(c[0])).forEach((c) => { $(c[1]).value = t[c[0]] || ''; });
+    const por = {}; ((st.cat && st.cat.arbol) || []).forEach((n) => { por[n.k] = n; });
+    const r0 = String(t.ruta || '').split('>').filter(Boolean);
+    st.teRuta0 = r0.every((k) => por[k]) ? r0 : [];
+    st.teRuta = st.teRuta0.slice();
+    pintarUbEdit();
     estado('te-estado', ''); ir('tagedit');
   }
+  /** Selector en cascada con el árbol de ubicaciones de Plan Infra (Planta › Área › …), igual que la lista de OT. */
+  function pintarUbEdit() {
+    const arbol = (st.cat && st.cat.arbol) || [], hijos = (p) => arbol.filter((n) => n.p === p);
+    const ruta = st.teRuta, niveles = [];
+    for (let i = 0; i <= ruta.length; i++) {
+      const lista = hijos(i === 0 ? '' : ruta[i - 1]);
+      if (!lista.length) break;
+      niveles.push('<select data-i="' + i + '"><option value="">' + (i === 0 ? '— Planta —' : '— (aquí) —') + '</option>' +
+        lista.map((n) => '<option value="' + esc(n.k) + '"' + (ruta[i] === n.k ? ' selected' : '') + '>' + esc(n.n) + '</option>').join('') + '</select>');
+    }
+    $('te-ub').innerHTML = niveles.join('');
+    $('te-ub').querySelectorAll('select').forEach((s) => s.addEventListener('change', () => {
+      st.teRuta = st.teRuta.slice(0, Number(s.dataset.i)); if (s.value) st.teRuta.push(s.value); pintarUbEdit();
+    }));
+    const nom = rutaNombres(ruta);
+    $('te-ub-txt').textContent = ruta.length ? 'Quedará en: ' + nom.join(' › ') : 'Sin ubicación del árbol.';
+  }
+  function rutaNombres(ruta) { const m = {}; ((st.cat && st.cat.arbol) || []).forEach((n) => { m[n.k] = n.n; }); return ruta.map((k) => m[k] || ''); }
   function enviarEditarTag(ev) {
     ev.preventDefault();
     const t = st.tag, cambios = {}, antes = {};
     CAMPOS_EDIT.forEach((c) => { const n = $(c[1]).value.trim(), a = String(t[c[0]] || ''); if (n !== a) { cambios[c[0]] = n; antes[c[0]] = a; } });
     if (!$('te-actividad').value.trim()) { $('te-actividad').classList.add('invalido'); estado('te-estado', 'error', 'La actividad es obligatoria.'); return; }
     $('te-actividad').classList.remove('invalido');
+    if (st.teRuta.join('>') !== st.teRuta0.join('>')) {
+      if (!st.teRuta.length) { estado('te-estado', 'error', 'Elige al menos la planta de la ubicación.'); return; }
+      const nom = rutaNombres(st.teRuta);
+      cambios.ubicacion_ruta = st.teRuta.slice(); antes.ubicacion_ruta = st.teRuta0.slice();
+      cambios.ubicacion = nom[1] || ''; antes.ubicacion = String(t.ubicacion || '');
+      cambios.sub_ubicacion = nom.slice(2).join(' › '); antes.sub_ubicacion = String(t.sub_ubicacion || '');
+    }
     if (!Object.keys(cambios).length) { estado('te-estado', 'error', 'No cambiaste nada.'); return; }
     encolar('tag_editar', t, { cambios: cambios, antes: antes }, []);
     abrirTag(t.tag, t.id);
