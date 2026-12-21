@@ -11,13 +11,13 @@
 (function () {
   'use strict';
 
-  const VERSION = 'tt-v10';
+  const VERSION = 'tt-v11';
   const API = (window.TT_CONFIG || {}).API_URL || '';
   const K = { ses: 'tt_sesion', cat: 'tt_catalogo', cola: 'tt_cola', disp: 'tt_dispositivo', ult: 'tt_ultimo_usuario', hist: 'tt_historial_', bor: 'tt_borrador_nuevo', vista: 'tt_vista_lista', abiertos: 'tt_arbol_abiertos', insp: 'tt_inspeccion_borrador', vistaAct: 'tt_vista_actual', destFoto: 'tt_destino_foto', ubk: 'tt_ubic_actual' };
   const $ = (id) => document.getElementById(id);
   const st = { sesion: null, cat: null, tag: null, sinc: false, filtro: { st: 'ot', q: '', estado: '', crit: '' }, pagina: 60,
     fotosCierre: [], fotosNuevo: [], fotosTag: [], fotosServidor: {}, ub: { k: '', modo: '', q: '' }, ubNuevas: [], ubRemotas: {}, ubQuitadas: new Set(), vista: 'arbol', abiertos: new Set(), plan: { tab: 'semana', dia: '' }, pr: null };
-  const TIPO_TXT = { foto: 'Fotos', estado: 'En Proceso', cierre: 'Cierre', nuevo: 'Nuevo TAG', plan: 'Programación', estado_ot: 'Cambio de estado', inspeccion: 'Inspección infraestructura',
+  const TIPO_TXT = { foto: 'Fotos', estado: 'En Proceso', cierre: 'Cierre', nuevo: 'Nuevo TAG', plan: 'Programación', estado_ot: 'Cambio de estado', tag_editar: 'Modificar TAG', inspeccion: 'Inspección infraestructura',
     ubic_nueva: 'Ubicación nueva', ubic_editar: 'Modificar ubicación', ubic_foto: 'Fotos de ubicación', ubic_foto_quitar: 'Quitar foto' };
   const EST_TXT = {
     guardado: ['Guardado en el teléfono', 'pend'], pendiente: ['Pendiente de envío', 'pend'],
@@ -256,10 +256,10 @@
   // ── Lista de TAG ──
   function claseEstado(s) { return s === 'En Proceso' ? 'proc' : s === 'Programada' ? 'prog' : s === 'Realizada' ? 'ok' : ''; }
   function movilDe(t) {
-    const nombre = (tipo, a) => tipo === 'cierre' ? 'Cierre' : tipo === 'estado_ot' ? 'Cambio a «' + (a || '') + '»' : 'En Proceso';
-    const local = misPendientes().filter((x) => x.tag === t.tag && x.id === t.id && ['cierre', 'estado', 'estado_ot'].includes(x.tipo)).pop();
+    const nombre = (tipo, a) => tipo === 'tag_editar' ? 'Modificación' : tipo === 'cierre' ? 'Cierre' : tipo === 'estado_ot' ? 'Cambio a «' + (a || '') + '»' : 'En Proceso';
+    const local = misPendientes().filter((x) => x.tag === t.tag && x.id === t.id && ['cierre', 'estado', 'estado_ot', 'tag_editar'].includes(x.tipo)).pop();
     if (local) return { tipo: local.tipo, txt: nombre(local.tipo, (local.datos || {}).a_nombre) + ' guardado en el teléfono' };
-    if (t.movil) return { tipo: t.movil.tipo, txt: nombre(t.movil.tipo, t.movil.a_nombre) + ' enviado por ' + t.movil.nombre + (t.movil.tipo === 'estado_ot' ? ' · se aplica al sincronizar' : ' · por aplicar') };
+    if (t.movil) return { tipo: t.movil.tipo, txt: nombre(t.movil.tipo, t.movil.a_nombre) + ' enviado por ' + t.movil.nombre + (t.movil.tipo === 'estado_ot' || t.movil.tipo === 'tag_editar' ? ' · se aplica al sincronizar' : ' · por aplicar') };
     return null;
   }
   /** Pestaña de Plan Infra (OT / OT EE / Sin OT); con datos de un servidor anterior se deduce de si tiene OT. */
@@ -373,6 +373,7 @@
     $('x-proceso').hidden = !!t.ot || t.status_sp === 'En Proceso' || !!(m && m.tipo !== 'foto');
     let trans = []; try { trans = JSON.parse(t.transiciones || '[]'); } catch (e) { trans = []; }
     $('x-estado-ot').classList.toggle('oculto', !(esSup() && t.ot && trans.length && !(m && m.tipo === 'estado_ot')));
+    $('x-editar').classList.toggle('oculto', !(esSup() && t.id > 0 && !(m && m.tipo === 'tag_editar')));
     $('x-cerrar').hidden = !!(m && m.tipo === 'cierre');
     $('x-acciones').style.gridTemplateColumns = $('x-proceso').hidden || $('x-cerrar').hidden ? '1fr' : '1fr 1fr';
   }
@@ -536,6 +537,32 @@
     encolar('estado_ot', t, { ot: t.ot, de: t.estado_cod, de_nombre: t.estado_ot, a: sel.value, a_nombre: sel.dataset.n, comentario: com }, []);
     abrirTag(t.tag, t.id);
     estado('x-estado', 'ok', 'Cambio a «' + sel.dataset.n + '» guardado ✔', 'Se aplica en Plan Infra al sincronizar. Toca «Sincronizar» en el inicio para hacerlo ahora.');
+  }
+
+  // ── Modificar datos del TAG (supervisores; se aplica al sincronizar) ──
+  const CAMPOS_EDIT = [['actividad', 'te-actividad'], ['planta', 'te-planta'], ['zona', 'te-zona'], ['ubicacion', 'te-ubicacion'], ['sub_ubicacion', 'te-sub'],
+    ['criticidad', 'te-crit'], ['clase', 'te-clase'], ['clase_m', 'te-clasem'], ['colaborador', 'te-colab'], ['observacion', 'te-obs']];
+  function abrirEditarTag() {
+    const t = st.tag;
+    $('te-tag').innerHTML = '<span>' + esc(t.tag) + '</span><small>' + esc(t.folio || t.status_sp || '') + '</small>';
+    const sel = (id, lista, def, v) => { const o = opciones(lista, def).slice(); if (v && o.indexOf(v) === -1) o.push(v); llenarSelect(id, o, v, true); };
+    sel('te-planta', 'planta', ['Masas', 'Carne'], t.planta); sel('te-zona', 'zona', ['Masas', 'Carnes', 'Dely', 'Otra'], t.zona);
+    sel('te-crit', 'criticidad', ['Critica', 'Mayor', 'Menor'], t.criticidad); sel('te-clase', 'clase', [], t.clase);
+    sel('te-clasem', 'clase_m', [], t.clase_m); sel('te-colab', 'colaborador', ['Interno', 'Externo'], t.colaborador);
+    $('te-ubicaciones').innerHTML = opciones('ubicacion', []).map((u) => '<option value="' + esc(u) + '">').join('');
+    CAMPOS_EDIT.filter((c) => ['actividad', 'ubicacion', 'sub_ubicacion', 'observacion'].includes(c[0])).forEach((c) => { $(c[1]).value = t[c[0]] || ''; });
+    estado('te-estado', ''); ir('tagedit');
+  }
+  function enviarEditarTag(ev) {
+    ev.preventDefault();
+    const t = st.tag, cambios = {}, antes = {};
+    CAMPOS_EDIT.forEach((c) => { const n = $(c[1]).value.trim(), a = String(t[c[0]] || ''); if (n !== a) { cambios[c[0]] = n; antes[c[0]] = a; } });
+    if (!$('te-actividad').value.trim()) { $('te-actividad').classList.add('invalido'); estado('te-estado', 'error', 'La actividad es obligatoria.'); return; }
+    $('te-actividad').classList.remove('invalido');
+    if (!Object.keys(cambios).length) { estado('te-estado', 'error', 'No cambiaste nada.'); return; }
+    encolar('tag_editar', t, { cambios: cambios, antes: antes }, []);
+    abrirTag(t.tag, t.id);
+    estado('x-estado', 'ok', 'Cambios guardados ✔', 'Se aplican en Plan Infra al sincronizar. Toca «Sincronizar» en el inicio para hacerlo ahora.');
   }
 
   // ── Sincronizar con Plan Infra (lo atiende el PC de Plan Infra, que revisa cada 30 s) ──
@@ -1239,6 +1266,8 @@
     $('b-actualizar').addEventListener('click', sincronizarConPlanInfra);
     $('x-estado-ot').addEventListener('click', abrirCambioEstado);
     $('f-estado').addEventListener('submit', enviarCambioEstado);
+    $('x-editar').addEventListener('click', abrirEditarTag);
+    $('f-tagedit').addEventListener('submit', enviarEditarTag);
     $('t-estado').addEventListener('change', (e) => { st.filtro.estado = e.target.value; pintarLista(); });
     $('t-q').addEventListener('input', (e) => { st.filtro.q = e.target.value.trim(); st.pagina = 60; pintarLista(); });
     $('t-crit').addEventListener('change', (e) => { st.filtro.crit = e.target.value; pintarLista(); });

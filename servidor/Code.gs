@@ -32,7 +32,7 @@ const ENC_MOV = ['ID origen', 'Recepción', 'Recibido (servidor)', 'Fecha teléf
   'ID Plan Infra', 'Tag', 'Actividad', 'Datos', 'Fotos', 'Estado', 'Mensaje Plan Infra', 'Aplicado en', 'Actualizado', 'Dispositivo'];
 const ENC_FOT = ['ID foto', 'ID origen', 'Tag', 'Momento', 'Archivo Drive', 'Nombre', 'Bytes', 'Subida', 'Usuario', 'Miniatura'];
 const M = {}; ENC_MOV.forEach(function (n, i) { M[n] = i; });   // índice (0-based) por encabezado
-const TIPOS = ['foto', 'estado', 'cierre', 'nuevo', 'plan', 'estado_ot', 'inspeccion', 'ubic_nueva', 'ubic_editar', 'ubic_foto', 'ubic_foto_quitar'];
+const TIPOS = ['foto', 'estado', 'cierre', 'nuevo', 'plan', 'estado_ot', 'tag_editar', 'inspeccion', 'ubic_nueva', 'ubic_editar', 'ubic_foto', 'ubic_foto_quitar'];
 const H_FUB = 'FotosUbic';   // miniaturas de las fotos de cada ubicación (las publica Plan Infra cuando cambian)
 const ENC_FUB = ['Clave', 'ID adjunto', 'Mini'];
 const RE_UKEY = /^(plant|area|sector|subsector|location):\d+$/;
@@ -592,6 +592,20 @@ function registrar_(s, p) {
     const comentario = texto_(d.comentario, 500);
     if (destino.com && !comentario) throw falla_('Este cambio de estado requiere un comentario.');
     datos = { ot: t.ot, de: t.estado_cod, de_nombre: t.estado_ot, a: destino.c, a_nombre: destino.n, comentario: comentario };
+  } else if (tipo === 'tag_editar') {
+    if (s.rol !== 'supervisor') throw falla_('Solo un supervisor puede modificar un TAG.', 'PERMISO');
+    if (!(idPI > 0)) throw falla_('Este registro no tiene levantamiento en Plan Infra: no se puede modificar desde la app.');
+    const LARGO = { actividad: 120, planta: 60, zona: 60, ubicacion: 120, sub_ubicacion: 120, criticidad: 30, clase: 60, clase_m: 60, colaborador: 20, observacion: 255 };
+    const cambios = {}, antes = {};
+    Object.keys(LARGO).forEach(function (k) {
+      if (d.cambios && Object.prototype.hasOwnProperty.call(d.cambios, k)) {
+        cambios[k] = texto_(d.cambios[k], LARGO[k]);
+        antes[k] = texto_((d.antes || {})[k], LARGO[k]);
+      }
+    });
+    if (!Object.keys(cambios).length) throw falla_('No hay cambios que guardar.');
+    if ('actividad' in cambios && !cambios.actividad) throw falla_('La actividad es obligatoria.');
+    datos = { cambios: cambios, antes: antes };
   } else if (tipo === 'plan') {
     if (s.rol !== 'supervisor') throw falla_('Solo un supervisor puede programar.', 'PERMISO');
     const bloques = (Array.isArray(d.bloques) ? d.bloques : []).map(function (b) {

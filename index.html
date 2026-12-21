@@ -132,6 +132,7 @@
         <div id="x-plan-l"></div>
         <button type="button" class="boton peq azul" id="x-programar" style="margin-top:6px">PROGRAMAR</button>
       </div>
+      <button class="boton peq azul oculto" id="x-editar" type="button" style="margin-bottom:10px">✏️ MODIFICAR DATOS DEL TAG</button>
       <button class="boton peq azul oculto" id="x-estado-ot" type="button" style="margin-bottom:10px">CAMBIAR ESTADO DE LA OT</button>
       <div class="dos" id="x-acciones"><button class="boton peq azul" id="x-proceso" type="button">EN PROCESO</button><button class="boton peq" id="x-cerrar" type="button">CERRAR TAG</button></div>
       <div id="x-estado" class="estado"></div>
@@ -187,6 +188,36 @@
         <p class="nota">Se aplica en Plan Infra al sincronizar, con las mismas reglas del programa. Si allá no se permite, verás el motivo en «Mis registros».</p>
         <button class="boton" type="submit">GUARDAR CAMBIO DE ESTADO</button>
         <div id="e-estado" class="estado"></div>
+      </form>
+    </section>
+
+    <!-- Modificar datos del TAG (supervisores) -->
+    <section id="v-tagedit" class="vista" hidden>
+      <button class="volver" data-ir="detalle" type="button">‹ Volver al TAG</button>
+      <form id="f-tagedit" class="tarjeta" novalidate autocomplete="off">
+        <h1>Modificar TAG</h1>
+        <div id="te-tag" class="caja tag" style="margin-bottom:12px"></div>
+        <div class="campo"><label for="te-actividad">Actividad <span class="req">*</span></label><input id="te-actividad" maxlength="120" required></div>
+        <div class="fila2">
+          <div class="campo"><label for="te-planta">Planta</label><select id="te-planta"></select></div>
+          <div class="campo"><label for="te-zona">Zona</label><select id="te-zona"></select></div>
+        </div>
+        <div class="fila2">
+          <div class="campo"><label for="te-ubicacion">Ubicación</label><input id="te-ubicacion" list="te-ubicaciones" maxlength="120"><datalist id="te-ubicaciones"></datalist></div>
+          <div class="campo"><label for="te-sub">Sub ubicación</label><input id="te-sub" maxlength="120"></div>
+        </div>
+        <div class="fila2">
+          <div class="campo"><label for="te-crit">Criticidad</label><select id="te-crit"></select></div>
+          <div class="campo"><label for="te-clase">Clase</label><select id="te-clase"></select></div>
+        </div>
+        <div class="fila2">
+          <div class="campo"><label for="te-clasem">Clase M</label><select id="te-clasem"></select></div>
+          <div class="campo"><label for="te-colab">Colaborador</label><select id="te-colab"></select></div>
+        </div>
+        <div class="campo"><label for="te-obs">Observación</label><textarea id="te-obs" maxlength="255"></textarea></div>
+        <p class="nota">Se aplica en Plan Infra al sincronizar y queda por enviar a SharePoint. Si allá no se puede, verás el motivo en «Mis registros».</p>
+        <button class="boton" type="submit">GUARDAR CAMBIOS</button>
+        <div id="te-estado" class="estado"></div>
       </form>
     </section>
 
