@@ -15,7 +15,7 @@
 </head>
 <body>
 
-<!-- Ingreso (mismo usuario y clave que la app del celular) -->
+<!-- Ingreso: cuenta de Plan Infra, o usuario de la app del celular -->
 <div id="p-login" class="login-page" hidden>
   <div class="card login-card shadow"><div class="card-body p-4">
     <div class="text-center mb-3">
@@ -30,7 +30,7 @@
       <input class="form-control mb-3" id="l-clave" type="password" autocomplete="current-password" required>
       <button class="btn btn-primary w-100" id="l-boton">Ingresar</button>
       <div class="small mt-2" id="l-msg" role="status"></div>
-      <p class="text-muted small mb-0 mt-3">El mismo usuario y clave de la app del celular. Te los entrega el responsable de Plan Infra.</p>
+      <p class="text-muted small mb-0 mt-3">Tu usuario y clave de Plan Infra. Si no tienes cuenta ahí, los de la app del celular.</p>
     </form>
     <form id="f-definir" hidden>
       <p class="small">Es tu primer ingreso: define tu clave personal (mínimo 6 caracteres).</p>
@@ -61,7 +61,7 @@
         <button class="btn btn-outline-primary btn-sm" id="b-actualizar" type="button" title="Envía lo pendiente y pide a Plan Infra los datos al día"><i class="bi bi-arrow-repeat me-1"></i>Sincronizar</button>
         <span class="avatar" id="t-inicial"></span>
         <span class="d-none d-md-inline small" id="t-nombre"></span>
-        <a class="btn btn-light btn-sm" href="#/cuenta" title="Cambiar clave"><i class="bi bi-key"></i></a>
+        <a class="btn btn-light btn-sm" id="t-clave" href="#/cuenta" title="Cambiar clave"><i class="bi bi-key"></i></a>
         <button class="btn btn-light btn-sm" id="b-salir" type="button"><i class="bi bi-box-arrow-right me-1"></i>Salir</button>
       </div>
     </header>
@@ -76,6 +76,7 @@
 <div id="visor" hidden><img id="visor-img" alt="Evidencia"><button type="button" class="btn btn-light btn-sm" id="visor-cerrar">Cerrar</button></div>
 
 <script src="../config.js"></script>
+<script src="argon2.js"></script>
 <script src="pc.js"></script>
 </body>
 </html>

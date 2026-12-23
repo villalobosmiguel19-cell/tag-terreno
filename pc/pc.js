@@ -108,7 +108,7 @@
       const r = await fetch(API, { method: 'POST', body: JSON.stringify(cuerpo), redirect: 'follow', signal: ctrl.signal });
       if (!r.ok) throw new Error('El servidor respondió HTTP ' + r.status + '.');
       const j = await r.json();
-      if (j && j.codigo === 'SESION' && accion !== 'login') sesionVencida(j.error);
+      if (j && j.codigo === 'SESION' && accion !== 'login' && accion !== 'sal') sesionVencida(j.error);
       return j;
     } catch (e) {
       if (e.name === 'AbortError') throw new Error('El servidor no respondió a tiempo.');
@@ -131,14 +131,26 @@
     st.sesion = null; st.borrador = null; borrar(K.ses);
     mostrarLogin((msg || 'Tu sesión venció.') + ' Los borradores y envíos pendientes se conservan en este PC.');
   }
+  /** Huella argon2id con la sal y los parámetros con que Plan Infra guarda la clave (ver argon2.js). */
+  function huellaClave(clave, s) {
+    const sal = Uint8Array.from(atob(s.sal), (c) => c.charCodeAt(0));
+    return btoa(String.fromCharCode.apply(null, argon2id(new TextEncoder().encode(clave), sal, { m: s.m, t: s.t, p: s.p, largo: s.largo })));
+  }
   async function ingresar(ev) {
     ev.preventDefault();
     const usuario = $('l-usuario').value.trim().toLowerCase(), codigo = $('l-clave').value;
     mensaje('l-msg', 'Verificando…'); $('l-boton').disabled = true;
     try {
-      const r = await api('login', { usuario: usuario, codigo: codigo, dispositivo: dispositivo() });
+      const datos = { usuario: usuario, dispositivo: dispositivo() };
+      const s = await api('sal', { usuario: usuario });
+      if (s.ok && s.tipo === 'pi') {                               // cuenta de Plan Infra: la clave no sale de este PC
+        mensaje('l-msg', 'Verificando tu clave…');
+        await new Promise((r) => setTimeout(r, 50));               // que el aviso se alcance a ver
+        datos.prueba = huellaClave(codigo, s);
+      } else datos.codigo = codigo;                                // usuario de la app del celular
+      const r = await api('login', datos);
       if (!r.ok) { mensaje('l-msg', r.error || 'No se pudo ingresar.', 'error'); return; }
-      st.sesion = { token: r.token, usuario: r.usuario, nombre: r.nombre, rol: r.rol, modulos: r.modulos || [], cambiar: r.cambiar };
+      st.sesion = { token: r.token, usuario: r.usuario, nombre: r.nombre, rol: r.rol, modulos: r.modulos || [], cambiar: r.cambiar, pi: !!r.pi };
       guardar(K.ses, st.sesion); guardar(K.ult, r.usuario); $('l-clave').value = ''; mensaje('l-msg', '');
       if (r.cambiar) mostrarDefinir(); else await entrar();
     } catch (e) { mensaje('l-msg', 'No se pudo ingresar. ' + e.message, 'error'); } finally { $('l-boton').disabled = false; }
@@ -164,6 +176,7 @@
   async function entrar() {
     $('p-login').hidden = true; $('p-app').hidden = false;
     $('t-nombre').textContent = st.sesion.nombre;
+    $('t-clave').hidden = !!st.sesion.pi;                          // la clave de Plan Infra se cambia en Plan Infra
     $('t-inicial').textContent = st.sesion.nombre.split(/\s+/).slice(0, 2).map((x) => x.charAt(0)).join('').toUpperCase();
     st.cat = leer(K.cat, null); st.hist = leer(K.hist + st.sesion.usuario, []);
     await recargarLocal(); await pintar();
@@ -584,6 +597,7 @@
         : '<tr><td colspan="7" class="text-center text-muted py-4">Aún no envías inspecciones.</td></tr>') + '</tbody></table></div></div>';
   }
   function pintarCuenta() {
+    if (st.sesion.pi) { $('m-contenido').innerHTML = '<h1 class="page-title mb-3">Tu clave</h1><p class="text-muted">Entraste con tu cuenta de Plan Infra: la clave se cambia en Plan Infra.</p>'; return; }
     $('m-contenido').innerHTML = '<h1 class="page-title mb-3">Cambiar clave</h1><div class="card" style="max-width:420px"><div class="card-body"><form id="f-cuenta">' +
       '<p class="small text-muted">Usuario <b>' + esc(st.sesion.usuario) + '</b>. La clave también sirve para la app del celular.</p>' +
       '<label class="form-label small fw-semibold" for="u-actual">Clave actual</label><input type="password" class="form-control form-control-sm mb-2" id="u-actual" autocomplete="current-password" required>' +

@@ -127,6 +127,7 @@ function doPost(e) {
 function despachar_(p) {
   switch (p.accion) {
     case 'login': return login_(p);
+    case 'sal': return sal_(p);
     // Plan Infra (clave propia)
     case 'publicarTags': return publicarTags_(p);
     case 'publicarUsuarios': return publicarUsuarios_(p);
@@ -141,6 +142,7 @@ function despachar_(p) {
   }
   const s = sesion_(p.token);
   if (s.cambiar && p.accion !== 'definirCodigo' && p.accion !== 'salir') throw falla_('Primero define tu código personal.', 'CAMBIAR_CODIGO');
+  if (s.pi && PI_ACCIONES.indexOf(p.accion) === -1) throw falla_('Esa acción no está disponible con tu cuenta de Plan Infra.', 'PERMISO');
   switch (p.accion) {
     case 'definirCodigo': return definirCodigo_(s, p);
     case 'cambiarCodigo': return cambiarCodigo_(s, p);
@@ -223,6 +225,39 @@ function porUid_(uid) {
   return null;
 }
 
+// ───────────────────────── Cuentas de Plan Infra (solo la página de PC) ─────────────────────────
+// Plan Infra publica, de quienes pueden crear auditorías, la sal y los parámetros argon2 de su clave y el SHA-256 de la
+// huella. El navegador del PC calcula la huella (la clave no sale del equipo) y aquí solo se compara su SHA-256.
+const PI_ACCIONES = ['catalogo', 'pedirSync', 'subirFoto', 'registrar', 'historial', 'salir'];
+
+function guardarCuentasPi_(lista) {
+  const limpio = lista.map(function (u) {
+    return { uid: texto_(u.uid, 12), usuario: texto_(u.usuario, 50).toLowerCase(), nombre: texto_(u.nombre, 120),
+      m: Number(u.m) || 0, t: Number(u.t) || 0, p: Number(u.p) || 0, sal: texto_(u.sal, 64), largo: Number(u.largo) || 32, verif: texto_(u.verif, 64) };
+  }).filter(function (u) { return /^P\d+$/.test(u.uid) && u.usuario && u.sal && u.m && u.t && u.p && /^[a-f0-9]{64}$/.test(u.verif); }).slice(0, 30);
+  PropertiesService.getScriptProperties().setProperty('PI_CUENTAS', JSON.stringify(limpio));
+}
+
+function cuentaPi_(campo, valor) {
+  return JSON.parse(prop_('PI_CUENTAS') || '[]').filter(function (u) { return u[campo] === valor; })[0] || null;
+}
+
+/** Cómo calcular la huella. A un usuario que no existe se le responde igual que a uno de Plan Infra (sal inventada). */
+function sal_(p) {
+  const u = String(p.usuario || '').trim().toLowerCase();
+  const c = cuentaPi_('usuario', u);
+  if (c) return { ok: true, tipo: 'pi', m: c.m, t: c.t, p: c.p, sal: c.sal, largo: c.largo };
+  if (usuarios_()[u]) return { ok: true, tipo: 'app' };
+  const falsa = Utilities.base64Encode(Utilities.computeHmacSha256Signature(u, prop_('PLANINFRA_CLAVE') || '-').slice(0, 16)).replace(/=+$/, '');
+  return { ok: true, tipo: 'pi', m: 65536, t: 3, p: 4, sal: falsa, largo: 32 };
+}
+
+function verificaPi_(cuenta, prueba) {
+  if (!cuenta || !/^[A-Za-z0-9+\/]{16,200}={0,2}$/.test(prueba)) return false;
+  const d = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, Utilities.base64Decode(prueba));
+  return d.map(function (b) { return ('0' + (b & 255).toString(16)).slice(-2); }).join('') === cuenta.verif;
+}
+
 /** Clave personal vigente: solo vale si se definió con la clave inicial ACTUAL. */
 function personal_(usr) {
   const v = PropertiesService.getScriptProperties().getProperty('HASH_' + usr.uid);
@@ -240,9 +275,12 @@ function login_(p) {
   const claveFallos = 'f_' + u;
   const fallos = Number(cache.get(claveFallos) || 0);
   if (fallos >= MAX_FALLOS) throw falla_('Demasiados intentos fallidos. Espera 15 minutos.', 'BLOQUEO');
-  const usr = usuarios_()[u];
+  const prueba = String(p.prueba || '');                     // página de PC con cuenta de Plan Infra
+  const cuenta = prueba ? cuentaPi_('usuario', u) : null;
+  const usr = prueba ? null : usuarios_()[u];
   let ok = false, cambiar = false;
-  if (usr && usr.activo && codigo) {
+  if (prueba) ok = verificaPi_(cuenta, prueba);
+  else if (usr && usr.activo && codigo) {
     const personal = personal_(usr);
     if (personal) ok = hash_(codigo, personal.sal) === personal.hash;
     else { ok = hash_(codigo, usr.sal) === usr.hash; cambiar = ok; }
@@ -254,10 +292,12 @@ function login_(p) {
   }
   cache.remove(claveFallos);
   const token = Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '');
-  const s = { uid: usr.uid, u: u, nombre: usr.nombre, rol: usr.rol, cambiar: cambiar, disp: texto_(p.dispositivo, 40) };
+  const quien = cuenta ? { uid: cuenta.uid, nombre: cuenta.nombre, rol: 'tecnico', modulos: ['infra'] } : usr;
+  const s = { uid: quien.uid, u: u, nombre: quien.nombre, rol: quien.rol, cambiar: cambiar, disp: texto_(p.dispositivo, 40) };
+  if (cuenta) s.pi = cuenta.verif.slice(0, 16);              // la sesión cae si cambia su clave en Plan Infra
   cache.put('s_' + token, JSON.stringify(s), SESION_SEG);
-  auditar_(u, cambiar ? 'Ingreso con clave inicial' : 'Inicio de sesión', 'Dispositivo ' + s.disp);
-  return { ok: true, token: token, usuario: u, nombre: usr.nombre, rol: usr.rol, modulos: usr.modulos, cambiar: cambiar };
+  auditar_(u, cambiar ? 'Ingreso con clave inicial' : 'Inicio de sesión', (cuenta ? 'Cuenta de Plan Infra · ' : '') + 'Dispositivo ' + s.disp);
+  return { ok: true, token: token, usuario: u, nombre: quien.nombre, rol: quien.rol, modulos: quien.modulos, cambiar: cambiar, pi: !!cuenta };
 }
 
 function sesion_(token) {
@@ -266,6 +306,14 @@ function sesion_(token) {
   const v = cache.get('s_' + token);
   if (!v) throw falla_('Tu sesión venció. Ingresa de nuevo.', 'SESION');
   const s = JSON.parse(v);
+  if (s.pi) {
+    const c = cuentaPi_('uid', s.uid);
+    if (!c || c.verif.slice(0, 16) !== s.pi) { cache.remove('s_' + token); throw falla_('Tu acceso cambió en Plan Infra. Ingresa de nuevo.', 'SESION'); }
+    s.u = c.usuario; s.nombre = c.nombre; s.rol = 'tecnico'; s.modulos = ['infra'];
+    cache.put('s_' + token, JSON.stringify({ uid: s.uid, u: s.u, nombre: s.nombre, rol: s.rol, cambiar: false, disp: s.disp, pi: s.pi }), SESION_SEG);
+    s.token = token;
+    return s;
+  }
   const usr = s.uid ? porUid_(s.uid) : null;
   if (!usr || !usr.activo) { cache.remove('s_' + token); throw falla_('Tu acceso a la app fue desactivado en Plan Infra.', 'SESION'); }
   if (!s.cambiar && !personal_(usr)) { cache.remove('s_' + token); throw falla_('Tu clave cambió. Ingresa de nuevo.', 'SESION'); }
@@ -368,6 +416,7 @@ function publicarTags_(p) {
   } finally { lock.releaseLock(); }
   CacheService.getScriptCache().remove("catalogo");
   if (Array.isArray(p.usuarios)) guardarUsuarios_(p.usuarios);
+  if (Array.isArray(p.usuarios_pi)) guardarCuentasPi_(p.usuarios_pi);
   hoja_(H.SYNC).appendRow([new Date(), 'publicarTags', filas.length + ' TAG · ' + lis.length + ' opciones · ' + texto_(p.publicado, 25)]);
   return { ok: true, tags: filas.length };
 }
@@ -555,6 +604,7 @@ function registrar_(s, p) {
   if (!RE_ORIGEN.test(origen)) throw falla_('Identificador del registro inválido.');
   const tipo = String(r.tipo || '');
   if (TIPOS.indexOf(tipo) === -1) throw falla_('Tipo de registro desconocido.');
+  if (s.pi && tipo !== 'inspeccion') throw falla_('Con tu cuenta de Plan Infra solo se cargan inspecciones desde la página de PC.', 'PERMISO');
   const fotos = (Array.isArray(r.fotos) ? r.fotos : []).map(String);
   const maxFotos = tipo === 'inspeccion' ? MAX_FOTOS_INSP : MAX_FOTOS_MOV;
   const esUbic = tipo.indexOf('ubic_') === 0;
