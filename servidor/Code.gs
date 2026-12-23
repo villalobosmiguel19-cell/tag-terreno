@@ -429,6 +429,7 @@ function catalogo_(s) {
   return { publicado: prop_('PUBLICADO') || '', tags: tags, listas: lis, nuevos: nuevos, arbol: arbol_(),
     planificacion: sup ? planificacion_() : null, infra: leerJson_(H_INFRA), modulos: s.modulos || ['tag'], planes_pendientes: sup ? planesPend : [], ubic_pendientes: ubicPend, insp_pendientes: inspPend,
     sync: { pedido: prop_('SYNC_PEDIDO') || '', atendido: prop_('SYNC_ATENDIDO') || '', por: prop_('SYNC_POR') || '' },
+    campos_pc: true,   // este servidor guarda «responsable» y «observaciones generales» de la página de PC
     hoja: s.rol === 'supervisor' ? (prop_('HOJA_URL') || '') : '', usuario: s.u, nombre: s.nombre, rol: s.rol };
 }
 
@@ -663,6 +664,9 @@ function registrar_(s, p) {
     if (!items.length) throw falla_('La inspección no trae ítems.');
     datos = { planta_id: /^\d+$/.test(String(d.planta_id || '')) ? Number(d.planta_id) : '', planta: texto_(d.planta, 120), zona: texto_(d.zona, 120),
       ubicacion: ubicacionInsp_(d.ubicacion), ub_k: /^(plant|area|sector|subsector|location):\d+$/.test(String(d.ub_k || '')) ? String(d.ub_k) : '', mes: /^\d{4}-\d{2}$/.test(String(d.mes || '')) ? String(d.mes) : '', fecha: String(d.fecha), hora: /^\d{2}:\d{2}$/.test(String(d.hora || '')) ? String(d.hora) : '', items: items };
+    if (d.pc === true) datos.pc = true;                                  // solo los envía la página de PC
+    if (d.responsable) datos.responsable = texto_(d.responsable, 120);
+    if (d.resumen) datos.resumen = texto_(d.resumen, 500);
     tag = '';
     actividad = 'Inspección de infraestructura · ' + (datos.zona || datos.planta || '');
   } else {    // nuevo

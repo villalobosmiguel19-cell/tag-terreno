@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="es" data-bs-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#1e2532">
+  <title>Inspecciones de infraestructura · Infraestructura &amp; Suministros</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="../icons/icon-192.png">
+  <link rel="stylesheet" href="vendor/bootstrap.min.css">
+  <link rel="stylesheet" href="vendor/bootstrap-icons.min.css">
+  <link rel="stylesheet" href="theme.css">
+  <link rel="stylesheet" href="pc.css">
+</head>
+<body>
+
+<!-- Ingreso (mismo usuario y clave que la app del celular) -->
+<div id="p-login" class="login-page" hidden>
+  <div class="card login-card shadow"><div class="card-body p-4">
+    <div class="text-center mb-3">
+      <i class="bi bi-buildings text-primary" style="font-size:2.2rem"></i>
+      <h1 class="h5 fw-bold mb-0">Infraestructura &amp; Suministros</h1>
+      <div class="text-muted small">Inspecciones de infraestructura</div>
+    </div>
+    <form id="f-login" autocomplete="on">
+      <label class="form-label small fw-semibold" for="l-usuario">Usuario</label>
+      <input class="form-control mb-2" id="l-usuario" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+      <label class="form-label small fw-semibold" for="l-clave">Clave</label>
+      <input class="form-control mb-3" id="l-clave" type="password" autocomplete="current-password" required>
+      <button class="btn btn-primary w-100" id="l-boton">Ingresar</button>
+      <div class="small mt-2" id="l-msg" role="status"></div>
+      <p class="text-muted small mb-0 mt-3">El mismo usuario y clave de la app del celular. Te los entrega el responsable de Plan Infra.</p>
+    </form>
+    <form id="f-definir" hidden>
+      <p class="small">Es tu primer ingreso: define tu clave personal (mínimo 6 caracteres).</p>
+      <label class="form-label small fw-semibold" for="d-nueva">Clave nueva</label>
+      <input class="form-control mb-2" id="d-nueva" type="password" autocomplete="new-password" required>
+      <label class="form-label small fw-semibold" for="d-repetir">Repetir clave</label>
+      <input class="form-control mb-3" id="d-repetir" type="password" autocomplete="new-password" required>
+      <button class="btn btn-primary w-100">Guardar clave</button>
+      <div class="small mt-2" id="d-msg" role="status"></div>
+    </form>
+  </div></div>
+</div>
+
+<div id="p-app" class="app-shell" hidden>
+  <aside class="sidebar">
+    <div class="sidebar-brand"><i class="bi bi-buildings"></i><span class="brand-name">Infraestructura<br>&amp; Suministros</span></div>
+    <nav class="sidebar-nav">
+      <a class="nav-item" data-nav="lista" href="#/lista"><i class="bi bi-search"></i><span>Auditorías</span></a>
+      <a class="nav-item" data-nav="nueva" href="#/nueva"><i class="bi bi-plus-lg"></i><span>Nueva inspección</span></a>
+      <a class="nav-item" data-nav="envios" href="#/envios"><i class="bi bi-send"></i><span>Mis envíos</span><small class="phase-badge" id="n-pend" hidden></small></a>
+    </nav>
+  </aside>
+
+  <div class="main-area">
+    <header class="topbar">
+      <div class="small text-muted text-truncate" id="t-datos"></div>
+      <div class="topbar-actions d-flex align-items-center gap-2 flex-shrink-0">
+        <button class="btn btn-outline-primary btn-sm" id="b-actualizar" type="button" title="Envía lo pendiente y pide a Plan Infra los datos al día"><i class="bi bi-arrow-repeat me-1"></i>Sincronizar</button>
+        <span class="avatar" id="t-inicial"></span>
+        <span class="d-none d-md-inline small" id="t-nombre"></span>
+        <a class="btn btn-light btn-sm" href="#/cuenta" title="Cambiar clave"><i class="bi bi-key"></i></a>
+        <button class="btn btn-light btn-sm" id="b-salir" type="button"><i class="bi bi-box-arrow-right me-1"></i>Salir</button>
+      </div>
+    </header>
+    <main class="content">
+      <div id="m-avisos" class="flash-stack" style="max-width:420px"></div>
+      <div id="m-contenido"></div>
+    </main>
+  </div>
+</div>
+
+<input type="file" id="in-fotos" accept="image/*" multiple hidden>
+<div id="visor" hidden><img id="visor-img" alt="Evidencia"><button type="button" class="btn btn-light btn-sm" id="visor-cerrar">Cerrar</button></div>
+
+<script src="../config.js"></script>
+<script src="pc.js"></script>
+</body>
+</html>

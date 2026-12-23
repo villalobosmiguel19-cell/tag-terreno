@@ -1,0 +1,43 @@
+/* Página de PC · solo lo que no trae el tema de Plan Infra (theme.css es una copia del de localhost). */
+[hidden] { display: none !important; }
+.content { padding-bottom: 4rem; }
+.topbar { gap: 1rem; }
+
+/* Árbol de ubicaciones */
+.arbol { max-height: 460px; overflow: auto; }
+.arbol summary { cursor: pointer; }
+.ubi-node .btn { white-space: nowrap; }
+.ubi-node.elegido > details > summary, .ubi-node.elegido > .hoja { background: #e7f1ff; border-radius: 6px; }
+
+/* Checklist */
+.tabla-check td { vertical-align: middle; }
+.tabla-check .col-res { width: 320px; }
+.tabla-check .col-obs { min-width: 220px; }
+.tabla-check .col-evi { width: 290px; }
+.tabla-check tr.es-nc > td { background: #fff5f5; }
+.tabla-check .form-control.falta { border-color: #dc3545; box-shadow: 0 0 0 .2rem rgba(220, 53, 69, .15); }
+.btn-res { --bs-btn-active-color: #fff; }
+.btn-check:checked + .btn-res.r-conforme { background: #198754; color: #fff !important; }
+.btn-check:checked + .btn-res.r-no_conforme { background: #dc3545; color: #fff !important; }
+.btn-check:checked + .btn-res.r-na { background: #6c757d; color: #fff !important; }
+.evi { border: 1px dashed #cfd4da; border-radius: 8px; padding: .35rem; min-height: 3.1rem; display: flex; flex-wrap: wrap; gap: .35rem; align-items: center; }
+.evi.sobre { border-color: #0d6efd; background: #e7f1ff; }
+.evi figure { position: relative; margin: 0; }
+.evi img { width: 46px; height: 46px; object-fit: cover; border-radius: 6px; border: 1px solid #dee2e6; cursor: zoom-in; }
+.evi figure button { position: absolute; top: -7px; right: -7px; width: 18px; height: 18px; border-radius: 50%; border: 0; background: #212529; color: #fff; font-size: .65rem; line-height: 18px; padding: 0; }
+.evi .agregar { font-size: .75rem; }
+
+#visor { position: fixed; inset: 0; z-index: 2000; background: rgba(0, 0, 0, .85); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .75rem; padding: 1rem; }
+#visor img { max-width: 100%; max-height: 85vh; border-radius: 8px; }
+
+/* Ventanas angostas: la barra lateral pasa arriba (el celular usa su propia app) */
+@media (max-width: 860px) {
+  .app-shell { flex-direction: column; }
+  .sidebar { width: 100%; height: auto; position: static; }
+  .sidebar-nav { display: flex; flex-wrap: wrap; gap: .25rem; }
+  .content { padding: 1rem; }
+  .tabla-check thead { display: none; }
+  .tabla-check tr, .tabla-check td { display: block; width: 100% !important; min-width: 0 !important; }
+  .tabla-check td { border: 0; padding: .25rem .75rem; }
+  .tabla-check tbody tr { border-bottom: 1px solid #e7e5e0; padding: .35rem 0; }
+}
